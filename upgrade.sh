@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.0.8 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.0.9 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.0.8"
+VERSION="1.0.9"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -20,6 +20,13 @@ exec > >(tee -a "$LOG") 2>&1
 echo "=== ANONYMOUS upgrade $VERSION started $(date) user=$USER display=${DISPLAY:-none} ==="
 trap 'echo "=== upgrade exit code $? at $(date) - log: $LOG ==="' EXIT
 sudo -v || { echo "Need sudo to upgrade."; exit 1; }
+# 1.0.9: NO extra buttons/prompts during upgrade (Josh: iperf3 debconf
+# dialog he could not answer). Everything noninteractive, preseeded.
+export DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true
+export APT_LISTCHANGES_FRONTEND=none NEEDRESTART_MODE=a
+printf '%s\n' "iperf3 iperf3/start_daemon boolean false" \
+  "wireshark-common wireshark-common/install-setuid boolean true" \
+  | sudo debconf-set-selections 2>/dev/null || true
 
 echo "[1/16] Packages + clock/timezone fix..."
 # Josh log: Flatpak SSL certificate not OK - clock/timezone wrong (EST vs NZ).
@@ -27,22 +34,22 @@ echo "[1/16] Packages + clock/timezone fix..."
 sudo timedatectl set-timezone Pacific/Auckland 2>/dev/null || echo "Pacific/Auckland" | sudo tee /etc/timezone >/dev/null
 sudo ln -sf /usr/share/zoneinfo/Pacific/Auckland /etc/localtime 2>/dev/null || true
 sudo timedatectl set-ntp true 2>/dev/null || true
-sudo apt-get update
-sudo apt-get install -y ca-certificates systemd-timesyncd tzdata || true
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get update
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y ca-certificates systemd-timesyncd tzdata || true
 sudo update-ca-certificates 2>/dev/null || true
 sudo systemctl enable --now systemd-timesyncd 2>/dev/null || true
 sudo systemctl restart systemd-timesyncd 2>/dev/null || true
 sleep 3; echo "  Clock now: $(date) timezone=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null) NTP=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)"
-sudo apt-get install -y network-manager-gnome gnome-software gnome-software-plugin-flatpak flatpak curl zenity alien gdebi wmctrl xdotool python3-gi gir1.2-gtk-3.0 python3-cairo xclip libxdo3 gstreamer1.0-pipewire || true
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y network-manager-gnome gnome-software gnome-software-plugin-flatpak flatpak curl zenity alien gdebi wmctrl xdotool python3-gi gir1.2-gtk-3.0 python3-cairo xclip libxdo3 gstreamer1.0-pipewire || true
 # StatusNotifier plugin where the release has it (XFCE 4.18 panel has it built in)
-sudo apt-get install -y xfce4-statusnotifier-plugin 2>/dev/null || true
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y xfce4-statusnotifier-plugin 2>/dev/null || true
 
 echo "[2/16] RustDesk (Remote Help)..."
 if ! command -v rustdesk >/dev/null 2>&1; then
   TMPD="$(mktemp -d)"
   if curl -fsSL -o "$TMPD/rustdesk.deb" "https://github.com/rustdesk/rustdesk/releases/download/${RUSTDESK_VER}/rustdesk-${RUSTDESK_VER}-x86_64.deb"; then
-    sudo apt-get install -y "$TMPD/rustdesk.deb" || sudo dpkg -i "$TMPD/rustdesk.deb" || true
-    sudo apt-get install -f -y || true
+    sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y "$TMPD/rustdesk.deb" || sudo env DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold -i "$TMPD/rustdesk.deb" || true
+    sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -f -y || true
   else
     echo "  Could not download RustDesk - check internet and run me again."
   fi
@@ -167,7 +174,7 @@ case "$(echo "$NAME" | tr 'A-Z' 'a-z')" in
   *.deb)
     confirm "Install this Debian package?\n\n$NAME\n\nYou may be asked for your password." || exit 0
     if command -v gdebi-gtk >/dev/null 2>&1; then exec gdebi-gtk "$F"; fi
-    run_term "sudo apt-get install -y \"\$1\"" _ "$F" ;;
+    run_term "sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y \"\$1\"" _ "$F" ;;
   *.flatpakref)
     confirm "Install this Flatpak app from its software source?\n\n$NAME" || exit 0
     run_term "flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; flatpak install --user -y \"\$1\"" _ "$F" ;;
@@ -250,9 +257,8 @@ LATEST=\$(curl -fsSL --max-time 8 https://joshhutton13.github.io/anonymous-os/ve
 CURRENT=\$(awk \"{print \\\$2}\" /etc/evadn-release 2>/dev/null)
 if [ -n \"\$LATEST\" ] && [ \"\$LATEST\" != \"\$CURRENT\" ]; then
   echo \"  NEW ANONYMOUS \$LATEST IS AVAILABLE (you have \$CURRENT).\"
-  printf \"  Upgrade in place now (no reinstall)? [y/N] \"
-  read -r ANS
-  case \"\$ANS\" in
+  echo \"  Upgrading in place now (no reinstall, no prompts)...\"
+  case \"\y\" in
     y|Y)
       if curl -fsSL https://joshhutton13.github.io/anonymous-os/upgrade.sh -o /tmp/anonymous-upgrade.sh; then
         bash /tmp/anonymous-upgrade.sh
@@ -269,13 +275,13 @@ else
 fi
 echo
 command -v timeshift >/dev/null && sudo timeshift --create --comments \"Before ANONYMOUS update\" 2>/dev/null || echo \"(no snapshot - Timeshift not set up yet)\"
-sudo apt-get update && sudo apt-get -y full-upgrade
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get update && sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -y full-upgrade
 echo
 echo \"Flatpak apps...\"
-flatpak update -y 2>/dev/null || true
+flatpak update -y --noninteractive 2>/dev/null || true
 echo
-echo \"All done. Press Enter to close.\"
-read -r
+echo \"All done - closing in 10 seconds.\"
+sleep 10
 '"
 EOF
 sudo chmod 755 /usr/local/bin/evadn-update
@@ -290,7 +296,7 @@ if flatpak info --user com.stremio.Stremio >/dev/null 2>&1 || flatpak info --sys
 else
   echo "  Installing Stremio from Flathub (first time downloads the app + runtime)..."
   flatpak install --user -y --noninteractive flathub com.stremio.Stremio || \
-  flatpak install --user -y flathub com.stremio.Stremio || \
+  flatpak install --user -y --noninteractive flathub com.stremio.Stremio || \
   echo "  Stremio install did not finish - check internet and run Update ANONYMOUS again."
 fi
 mkdir -p "$HOME/Desktop"
@@ -449,7 +455,7 @@ sudo update-desktop-database /usr/share/applications 2>/dev/null || true
 echo "[9/16] Network Sniffer (Wireshark + tcpdump/tshark)..."
 # For Josh's own network/devices: capture on his Wi-Fi/ethernet.
 echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections 2>/dev/null || true
-sudo apt-get install -y wireshark tshark tcpdump || \
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y wireshark tshark tcpdump || \
   echo "  Wireshark install did not finish - run Update ANONYMOUS again."
 # Let Josh capture without sudo: wireshark group + dumpcap capabilities.
 sudo groupadd -f wireshark 2>/dev/null || true
@@ -486,7 +492,7 @@ echo "  Network Sniffer on desktop. LOG OUT and back in once so the"
 echo "  wireshark group applies, then capture on Wi-Fi/ethernet."
 
 echo "[10/16] Security Tools (your own network/sites/hashes)..."
-sudo apt-get install -y --no-install-recommends nmap net-tools iperf3 mtr-tiny dnsutils whois curl john hashcat sqlmap || \
+sudo env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-install-recommends nmap net-tools iperf3 mtr-tiny dnsutils whois curl john hashcat sqlmap || \
   echo "  Some security tools did not finish - run Update ANONYMOUS again."
 mkdir -p "$HOME/Desktop/Security Tools"
 mktool() { # name exec icon comment
@@ -15146,7 +15152,7 @@ if flatpak info --user com.stremio.Stremio >/dev/null 2>&1 || flatpak info --sys
   flatpak update --user -y --noninteractive com.stremio.Stremio 2>/dev/null || true
 else
   echo "  Stremio missing - reinstalling from Flathub (verbose)..."
-  for attempt in 1 2 3; do echo "  Stremio install attempt $attempt (clock: $(date))"; flatpak install --user -y flathub com.stremio.Stremio && break; sleep 5; done; flatpak info --user com.stremio.Stremio >/dev/null 2>&1 || echo "  STREMIO INSTALL FAILED - see Sammy Insights report."
+  for attempt in 1 2 3; do echo "  Stremio install attempt $attempt (clock: $(date))"; flatpak install --user -y --noninteractive flathub com.stremio.Stremio && break; sleep 5; done; flatpak info --user com.stremio.Stremio >/dev/null 2>&1 || echo "  STREMIO INSTALL FAILED - see Sammy Insights report."
 fi
 
 # --- Taskbar hardening: missing launcher .desktop files can make the panel
