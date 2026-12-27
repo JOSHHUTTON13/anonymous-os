@@ -20791,3 +20791,407 @@ echo "Done - ANONYMOUS $VERSION."
 echo "Sammy Insights (auto-send toggle: right-click it), Stremio, SKY EVADER, EVADN Messenger (Android) on desktop."
 echo "open it only when you want help, then read Sammy the ID + one-time code."
 echo "Log out and back in if the tray/wallpaper has not refreshed."
+#!/usr/bin/env bash
+# ANONYMOUS-AUDIO-FIX-STANDALONE v1
+# Fresh standalone audio fix for ANONYMOUS OS / Waydroid (Android) audio.
+#
+# Problem it addresses:
+#   Android (Waydroid) runs fullscreen but has no audio. Waydroid maps the
+#   host PulseAudio/PipeWire native socket ($XDG_RUNTIME_DIR/pulse/native)
+#   into the container when the Waydroid session starts. If no audio server
+#   owns that socket at that moment -- or standalone PulseAudio and
+#   PipeWire-Pulse race for it, the sink is muted/suspended, or the
+#   container cannot authenticate to the socket -- Android gets no sound.
+#
+# What it does (idempotent, non-fatal, safe to run repeatedly):
+#   1. Picks ONE audio stack: PipeWire + pipewire-pulse + WirePlumber.
+#      Masks the standalone pulseaudio user service/socket (full mode).
+#   2. Enables/starts the PipeWire user services and waits for the
+#      pulse/native socket to exist before any Waydroid session starts.
+#   3. Allows the container to use the local socket
+#      (module-native-protocol-unix auth-anonymous=1, local socket only,
+#      no TCP listener is opened).
+#   4. Unloads module-suspend-on-idle, unmutes the default sink/source,
+#      raises a near-zero sink volume, unmutes ALSA controls.
+#   5. Raises Android media volume if a session is already running.
+#   6. Full mode stops a running Waydroid session so the next Android
+#      launch (SKY EVADER / EVADN Messenger / Android Apps) remaps the
+#      now-live audio socket. It never tries to start a session itself:
+#      on the XFCE/X11 desktop the existing nested-Wayland launcher owns
+#      session start, and it should call this script with --prepare first.
+#   7. Writes diagnostics (socket/server/sink/mute/Waydroid state) to
+#      ~/.cache/anonymous-audio-diagnostics.txt for the auto-report.
+#
+# APPEND-SAFE DESIGN:
+#   - Top level only defines one function and (unless disabled) calls it.
+#   - The function body is a subshell: no `set -e/-u`, variables, traps,
+#     or `exit` leak into a caller it is appended to or sourced from.
+#   - It always returns 0 and ignores unknown arguments, so appending it
+#     to an upgrade script cannot abort the upgrade.
+#   - Set ANON_AUDIO_FIX_NO_AUTORUN=1 before sourcing to only define it.
+#
+# Usage:
+#   anonymous-audio-fix.sh                  full fix (default)
+#   anonymous-audio-fix.sh --prepare        quick pre-launch check for the
+#                                           Android launcher: ensure audio
+#                                           server + socket + unmute only;
+#                                           no apt, no Waydroid restart
+#   anonymous-audio-fix.sh --diagnose       collect diagnostics, change
+#                                           nothing else
+#   anonymous-audio-fix.sh --install        install self to ~/.local/bin
+#                                           (and /usr/local/bin if sudo
+#                                           allows), then run full fix
+#   anonymous-audio-fix.sh --install-only   install self, do not fix
+#   anonymous-audio-fix.sh --no-restart-waydroid
+#   anonymous-audio-fix.sh --no-install-packages
+#
+# Environment overrides:
+#   ANON_AUDIO_FIX_USER=anonymous           target desktop user when root
+#   ANON_AUDIO_FIX_INSTALL_PACKAGES=0|1     default 1 (full mode only,
+#                                           only if tools are missing)
+#   ANON_AUDIO_FIX_RESTART_WAYDROID=0|1     default 1 in full mode
+#   ANON_AUDIO_FIX_SOCKET_WAIT=10           seconds to wait for socket
+#   ANON_AUDIO_FIX_STATE_DIR=~/.cache       log/diagnostics directory
+#   ANON_AUDIO_FIX_NO_AUTORUN=1             define function only
+
+anonymous_audio_fix_main() (
+    set +e
+    umask 022
+
+    aaf_mode="full"
+    aaf_install_self=0
+    aaf_install_packages="${ANON_AUDIO_FIX_INSTALL_PACKAGES:-1}"
+    aaf_restart_waydroid="${ANON_AUDIO_FIX_RESTART_WAYDROID:-1}"
+    aaf_socket_wait="${ANON_AUDIO_FIX_SOCKET_WAIT:-10}"
+
+    for aaf_arg in "$@"; do
+        case "$aaf_arg" in
+            --prepare) aaf_mode="prepare" ;;
+            --diagnose|--check) aaf_mode="diagnose" ;;
+            --full) aaf_mode="full" ;;
+            --install) aaf_install_self=1 ;;
+            --install-only) aaf_install_self=1; aaf_mode="install-only" ;;
+            --no-restart-waydroid) aaf_restart_waydroid=0 ;;
+            --restart-waydroid) aaf_restart_waydroid=1 ;;
+            --no-install-packages) aaf_install_packages=0 ;;
+            *) : ;; # unknown args ignored: append-safe
+        esac
+    done
+    if [ "$aaf_mode" = "prepare" ] || [ "$aaf_mode" = "diagnose" ]; then
+        aaf_restart_waydroid=0
+        aaf_install_packages=0
+    fi
+
+    # ---- target desktop user / paths -------------------------------------
+    if [ "$(id -u 2>/dev/null)" = "0" ]; then
+        aaf_user="${ANON_AUDIO_FIX_USER:-${SUDO_USER:-anonymous}}"
+        id "$aaf_user" >/dev/null 2>&1 || aaf_user="root"
+    else
+        aaf_user="$(id -un 2>/dev/null)"
+    fi
+    aaf_target_uid="$(id -u "$aaf_user" 2>/dev/null)"
+    [ -n "$aaf_target_uid" ] || aaf_target_uid="$(id -u 2>/dev/null)"
+    aaf_home="$(getent passwd "$aaf_user" 2>/dev/null | cut -d: -f6)"
+    [ -n "$aaf_home" ] || aaf_home="${HOME:-/home/$aaf_user}"
+    aaf_runtime="/run/user/$aaf_target_uid"
+    if [ ! -d "$aaf_runtime" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+        aaf_runtime="$XDG_RUNTIME_DIR"
+    fi
+    aaf_socket="$aaf_runtime/pulse/native"
+    aaf_state_dir="${ANON_AUDIO_FIX_STATE_DIR:-$aaf_home/.cache}"
+    aaf_log_file="$aaf_state_dir/anonymous-audio-fix.log"
+    aaf_diag_file="$aaf_state_dir/anonymous-audio-diagnostics.txt"
+    mkdir -p "$aaf_state_dir" 2>/dev/null
+    if [ "$(id -u 2>/dev/null)" = "0" ] && [ "$aaf_user" != "root" ]; then
+        chown "$aaf_user" "$aaf_state_dir" 2>/dev/null
+    fi
+
+    aaf_log() {
+        printf '[anonymous-audio-fix] %s\n' "$*"
+        printf '%s [anonymous-audio-fix] %s\n' \
+            "$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null)" "$*" \
+            >> "$aaf_log_file" 2>/dev/null
+    }
+
+    # Run a command as the desktop user with a session environment, even
+    # when this script itself was invoked by root/sudo from an upgrade.
+    aaf_user_cmd() {
+        aaf_env=("HOME=$aaf_home" "XDG_RUNTIME_DIR=$aaf_runtime"
+                 "PULSE_SERVER=unix:$aaf_socket")
+        if [ -S "$aaf_runtime/bus" ]; then
+            aaf_env+=("DBUS_SESSION_BUS_ADDRESS=unix:path=$aaf_runtime/bus")
+        fi
+        if [ "$(id -u 2>/dev/null)" = "0" ] && [ "$aaf_user" != "root" ] \
+           && command -v runuser >/dev/null 2>&1; then
+            runuser -u "$aaf_user" -- env "${aaf_env[@]}" "$@"
+        else
+            env "${aaf_env[@]}" "$@"
+        fi
+    }
+
+    aaf_sudo_cmd() {
+        if [ "$(id -u 2>/dev/null)" = "0" ]; then
+            "$@"
+        elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo -n "$@"
+        else
+            return 1
+        fi
+    }
+
+    aaf_systemctl_user() { aaf_user_cmd systemctl --user "$@"; }
+    aaf_pactl() { aaf_user_cmd timeout 5 pactl "$@"; }
+
+    aaf_socket_present() { [ -S "$aaf_socket" ]; }
+    aaf_pactl_ok() {
+        command -v pactl >/dev/null 2>&1 && aaf_pactl info >/dev/null 2>&1
+    }
+
+    # ---- single-instance lock (concurrent prepare/full runs queue) -------
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"/tmp/anonymous-audio-fix.lock" 2>/dev/null
+        if [ -e /tmp/anonymous-audio-fix.lock ]; then
+            flock -w 20 9 2>/dev/null || {
+                aaf_log "another audio-fix run is active; skipping"
+                return 0
+            }
+        fi
+    fi
+
+    aaf_log "mode=$aaf_mode user=$aaf_user runtime=$aaf_runtime"
+    aaf_socket_before="no"; aaf_socket_present && aaf_socket_before="yes"
+    aaf_log "audio socket before: $aaf_socket_before ($aaf_socket)"
+
+    # ---- optional self-install -------------------------------------------
+    if [ "$aaf_install_self" = "1" ]; then
+        aaf_self="${BASH_SOURCE[0]:-$0}"
+        if [ -f "$aaf_self" ] && head -n 5 "$aaf_self" 2>/dev/null \
+             | grep -q 'ANONYMOUS-AUDIO-FIX-STANDALONE'; then
+            mkdir -p "$aaf_home/.local/bin" 2>/dev/null
+            if cp "$aaf_self" "$aaf_home/.local/bin/anonymous-audio-fix" \
+                 2>/dev/null; then
+                chmod 755 "$aaf_home/.local/bin/anonymous-audio-fix" \
+                    2>/dev/null
+                if [ "$(id -u 2>/dev/null)" = "0" ] \
+                   && [ "$aaf_user" != "root" ]; then
+                    chown "$aaf_user" \
+                        "$aaf_home/.local/bin/anonymous-audio-fix" 2>/dev/null
+                fi
+                aaf_log "installed ~/.local/bin/anonymous-audio-fix"
+            fi
+            if aaf_sudo_cmd install -m 755 "$aaf_self" \
+                 /usr/local/bin/anonymous-audio-fix 2>/dev/null; then
+                aaf_log "installed /usr/local/bin/anonymous-audio-fix"
+            else
+                aaf_log "no sudo: skipped /usr/local/bin install (ok)"
+            fi
+        else
+            aaf_log "self-install skipped: not running as standalone file"
+        fi
+        [ "$aaf_mode" = "install-only" ] && return 0
+    fi
+
+    # ---- packages (full mode, only if something is missing) --------------
+    if [ "$aaf_mode" = "full" ] && [ "$aaf_install_packages" = "1" ]; then
+        aaf_missing=0
+        command -v pactl >/dev/null 2>&1 || aaf_missing=1
+        command -v pipewire >/dev/null 2>&1 || aaf_missing=1
+        command -v wireplumber >/dev/null 2>&1 || aaf_missing=1
+        if [ "$aaf_missing" = "1" ]; then
+            aaf_log "installing PipeWire audio packages (noninteractive)"
+            aaf_sudo_cmd env DEBIAN_FRONTEND=noninteractive \
+                DEBCONF_NONINTERACTIVE_SEEN=true \
+                apt-get install -y --no-install-recommends \
+                pipewire pipewire-pulse wireplumber \
+                pulseaudio-utils alsa-utils >/dev/null 2>&1 \
+                && aaf_log "audio packages installed" \
+                || aaf_log "package install skipped/failed (continuing)"
+        fi
+    fi
+
+    # ---- ensure exactly one audio server owns the socket -----------------
+    aaf_have_pipewire_pulse=0
+    if aaf_systemctl_user cat pipewire-pulse.service >/dev/null 2>&1; then
+        aaf_have_pipewire_pulse=1
+    fi
+
+    if [ "$aaf_mode" != "diagnose" ]; then
+        if [ "$aaf_have_pipewire_pulse" = "1" ]; then
+            if [ "$aaf_mode" = "full" ]; then
+                # Full fix: switch stacks deterministically, even if a
+                # socket exists -- it may belong to the wrong server.
+                aaf_systemctl_user stop pulseaudio.socket \
+                    pulseaudio.service >/dev/null 2>&1
+                aaf_systemctl_user mask pulseaudio.socket \
+                    pulseaudio.service >/dev/null 2>&1
+                aaf_log "standalone pulseaudio masked; using PipeWire"
+                aaf_systemctl_user unmask pipewire.socket pipewire.service \
+                    pipewire-pulse.socket pipewire-pulse.service \
+                    wireplumber.service >/dev/null 2>&1
+                aaf_systemctl_user enable pipewire.socket pipewire.service \
+                    pipewire-pulse.socket pipewire-pulse.service \
+                    wireplumber.service >/dev/null 2>&1
+                # Let user services run even before graphical login ends.
+                aaf_sudo_cmd loginctl enable-linger "$aaf_user" \
+                    >/dev/null 2>&1
+                aaf_systemctl_user restart pipewire.service \
+                    pipewire-pulse.service wireplumber.service \
+                    >/dev/null 2>&1
+            elif ! aaf_socket_present || ! aaf_pactl_ok; then
+                # Prepare (pre-launch): only start what is missing, do
+                # not bounce a working desktop audio server.
+                aaf_systemctl_user start pipewire.socket pipewire.service \
+                    pipewire-pulse.socket pipewire-pulse.service \
+                    wireplumber.service >/dev/null 2>&1
+            fi
+        elif command -v pulseaudio >/dev/null 2>&1; then
+            aaf_log "pipewire-pulse not found; falling back to PulseAudio"
+            aaf_user_cmd pulseaudio --start >/dev/null 2>&1
+        else
+            aaf_log "no PipeWire-Pulse or PulseAudio found on this system"
+        fi
+
+        # Wait for the socket Waydroid will map into the container.
+        aaf_waited=0
+        while ! aaf_socket_present \
+              && [ "$aaf_waited" -lt "$aaf_socket_wait" ]; do
+            sleep 1
+            aaf_waited=$((aaf_waited + 1))
+        done
+        if aaf_socket_present; then
+            aaf_log "audio socket ready after ${aaf_waited}s"
+        else
+            aaf_log "WARNING: audio socket still missing: $aaf_socket"
+        fi
+    fi
+
+    # ---- socket access for the container + no idle suspend ---------------
+    if [ "$aaf_mode" != "diagnose" ] && aaf_pactl_ok; then
+        aaf_modules="$(aaf_pactl list modules 2>/dev/null)"
+        if printf '%s' "$aaf_modules" | grep -q 'auth-anonymous'; then
+            aaf_log "anonymous local-socket access already enabled"
+        elif aaf_pactl load-module module-native-protocol-unix \
+               auth-anonymous=1 "socket=$aaf_socket" >/dev/null 2>&1; then
+            aaf_log "enabled anonymous access on local audio socket"
+        else
+            # A module already bound to the socket is the usual reason;
+            # the live socket itself is the main fix, so this is not fatal.
+            aaf_log "anonymous-access module not loaded (socket in use; ok)"
+        fi
+        if printf '%s' "$aaf_modules" \
+             | grep -q 'module-suspend-on-idle'; then
+            aaf_pactl unload-module module-suspend-on-idle \
+                >/dev/null 2>&1 \
+                && aaf_log "unloaded module-suspend-on-idle"
+        fi
+    fi
+
+    # ---- unmute host sink/source, ALSA controls --------------------------
+    aaf_default_sink=""
+    aaf_sink_mute="unknown"
+    aaf_sink_volume="unknown"
+    aaf_server_name="unknown"
+    if aaf_pactl_ok; then
+        aaf_info="$(aaf_pactl info 2>/dev/null)"
+        aaf_server_name="$(printf '%s\n' "$aaf_info" \
+            | sed -n 's/^Server Name: //p' | head -n 1)"
+        aaf_default_sink="$(aaf_pactl get-default-sink 2>/dev/null)"
+        [ -n "$aaf_default_sink" ] || aaf_default_sink="$(printf '%s\n' \
+            "$aaf_info" | sed -n 's/^Default Sink: //p' | head -n 1)"
+
+        if [ "$aaf_mode" != "diagnose" ]; then
+            aaf_pactl set-sink-mute @DEFAULT_SINK@ 0 >/dev/null 2>&1
+            aaf_pactl set-source-mute @DEFAULT_SOURCE@ 0 >/dev/null 2>&1
+            aaf_vol_pct="$(aaf_pactl get-sink-volume @DEFAULT_SINK@ \
+                2>/dev/null | grep -o '[0-9]*%' | head -n 1 | tr -d '%')"
+            case "$aaf_vol_pct" in
+                ''|*[!0-9]*) : ;;
+                *)
+                    if [ "$aaf_vol_pct" -lt 30 ]; then
+                        aaf_pactl set-sink-volume @DEFAULT_SINK@ 80% \
+                            >/dev/null 2>&1
+                        aaf_log "sink volume was ${aaf_vol_pct}%; set 80%"
+                    fi
+                    ;;
+            esac
+            if command -v amixer >/dev/null 2>&1; then
+                for aaf_ctl in Master PCM Speaker Headphone Front; do
+                    aaf_user_cmd amixer -q sset "$aaf_ctl" unmute \
+                        >/dev/null 2>&1
+                done
+            fi
+        fi
+        aaf_sink_mute="$(aaf_pactl get-sink-mute @DEFAULT_SINK@ \
+            2>/dev/null | sed -n 's/^Mute: //p')"
+        aaf_sink_volume="$(aaf_pactl get-sink-volume @DEFAULT_SINK@ \
+            2>/dev/null | grep -o '[0-9]*%' | head -n 1)"
+        [ -n "$aaf_sink_mute" ] || aaf_sink_mute="unknown"
+        [ -n "$aaf_sink_volume" ] || aaf_sink_volume="unknown"
+    fi
+
+    # ---- Waydroid: raise Android volume, stop stale session --------------
+    aaf_waydroid_status="not-installed"
+    aaf_waydroid_running=0
+    if command -v waydroid >/dev/null 2>&1; then
+        aaf_waydroid_status="$(aaf_user_cmd timeout 5 waydroid status \
+            2>/dev/null | tr '\n' ';' | sed 's/;;*/; /g')"
+        [ -n "$aaf_waydroid_status" ] || aaf_waydroid_status="unknown"
+        case "$aaf_waydroid_status" in
+            *"Session:"*"RUNNING"*) aaf_waydroid_running=1 ;;
+        esac
+    fi
+
+    if [ "$aaf_mode" != "diagnose" ] && [ "$aaf_waydroid_running" = "1" ]; then
+        # Android media stream (3) volume up; syntax varies by Android
+        # version, so try both forms, as user then passwordless sudo.
+        aaf_user_cmd timeout 8 waydroid shell cmd media_session volume \
+            --stream 3 --set 15 >/dev/null 2>&1 \
+        || aaf_user_cmd timeout 8 waydroid shell media volume \
+            --stream 3 --set 15 >/dev/null 2>&1 \
+        || aaf_sudo_cmd timeout 8 waydroid shell cmd media_session \
+            volume --stream 3 --set 15 >/dev/null 2>&1 \
+        || aaf_log "Android media volume not set (non-fatal)"
+
+        if [ "$aaf_restart_waydroid" = "1" ]; then
+            aaf_log "stopping Waydroid session so next Android launch" \
+                    "remaps the live audio socket"
+            aaf_user_cmd timeout 20 waydroid session stop \
+                >/dev/null 2>&1 \
+            || aaf_sudo_cmd timeout 20 waydroid session stop \
+                >/dev/null 2>&1 \
+            || aaf_log "Waydroid session stop failed (reboot clears it)"
+        fi
+    fi
+
+    # ---- diagnostics for Sammy Insights / auto-report --------------------
+    aaf_socket_after="no"; aaf_socket_present && aaf_socket_after="yes"
+    {
+        printf 'audio_fix_mode=%s\n' "$aaf_mode"
+        printf 'audio_socket_before=%s\n' "$aaf_socket_before"
+        printf 'audio_socket=%s\n' "$aaf_socket_after"
+        printf 'audio_server=%s\n' "${aaf_server_name:-unknown}"
+        printf 'audio_default_sink=%s\n' "${aaf_default_sink:-unknown}"
+        printf 'audio_sink_mute=%s\n' "$aaf_sink_mute"
+        printf 'audio_sink_volume=%s\n' "$aaf_sink_volume"
+        printf 'audio_pipewire_pulse_unit=%s\n' "$aaf_have_pipewire_pulse"
+        printf 'waydroid_running_before_fix=%s\n' "$aaf_waydroid_running"
+        printf 'waydroid_status=%s\n' "$aaf_waydroid_status"
+        printf 'audio_checked_at=%s\n' \
+            "$(date '+%Y-%m-%d %H:%M %Z' 2>/dev/null)"
+    } > "$aaf_diag_file" 2>/dev/null
+    if [ "$(id -u 2>/dev/null)" = "0" ] && [ "$aaf_user" != "root" ]; then
+        chown "$aaf_user" "$aaf_diag_file" "$aaf_log_file" 2>/dev/null
+    fi
+
+    aaf_log "done: socket=$aaf_socket_after server=${aaf_server_name:-?}" \
+            "sink_mute=$aaf_sink_mute sink_volume=$aaf_sink_volume"
+    aaf_log "diagnostics: $aaf_diag_file"
+    return 0
+)
+
+# Autorun unless the caller only wanted the function definition.
+# Appended to an upgrade script, this runs at the point it is appended;
+# it cannot abort the caller (subshell body, always returns 0).
+if [ "${ANON_AUDIO_FIX_NO_AUTORUN:-0}" != "1" ]; then
+    anonymous_audio_fix_main "$@" || true
+fi
