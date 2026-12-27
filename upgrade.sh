@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.1.1 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.1.2 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.1"
+VERSION="1.1.2"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -19989,7 +19989,84 @@ echo "  Taskbar: Windows 10 style - Start/search/pinned on the LEFT, icons only,
 echo "  dark translucent bar, tray + clock/date bottom-right."
 echo "  If it still looks old: log out and back in once."
 
-echo "[15/17] Android Apps binder fix (Waydroid vndbinder)..."
+echo "[15/17] Android Apps binder + nested Wayland fix (Waydroid on X11)..."
+# 1.1.2 root cause: XFCE session is X11; Waydroid session needs a Wayland
+# compositor, so it stayed STOPPED. Nested Weston/cage window fixes it.
+sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y weston cage || true
+sudo systemctl enable --now waydroid-container 2>/dev/null || true
+sudo tee /usr/local/bin/evadn-android-run >/dev/null <<'WAYLAND_EOF'
+#!/bin/bash
+# ANONYMOUS 1.1.2: Waydroid needs a Wayland compositor; XFCE here is X11,
+# so session stayed STOPPED. Run Android inside nested Weston (X11 backend)
+# or cage (wlroots X11 backend) fullscreen window. Usage:
+#   evadn-android-run sky <apk> <package>
+#   evadn-android-run app [apk]
+mkdir -p "$HOME/.cache"
+LOG="$HOME/.cache/android-waydroid.log"
+inner() {
+  MODE="$1"; APK="${2:-}"; PKG="${3:-}"
+  echo "=== Android inner $(date) mode=$MODE WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none} XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-?} ===" >>"$LOG"
+  sudo systemctl enable --now waydroid-container >>"$LOG" 2>&1 || sudo waydroid container start >>"$LOG" 2>&1 || true
+  if ! waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING"; then
+    waydroid session start >>"$LOG" 2>&1 &
+  fi
+  for i in $(seq 1 45); do
+    waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" && break
+    sleep 2
+  done
+  echo "status: $(waydroid status 2>&1 | tr '\n' ' ')" >>"$LOG"
+  waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" || { echo "FAIL session not RUNNING" >>"$LOG"; return 1; }
+  if [ -n "$APK" ] && [ -s "$APK" ]; then
+    if [ -z "$PKG" ] || ! waydroid app list 2>/dev/null | grep -q "$PKG"; then
+      echo "Installing $APK" >>"$LOG"
+      waydroid app install "$APK" >>"$LOG" 2>&1 || { echo "FAIL install" >>"$LOG"; return 1; }
+      sleep 2
+    fi
+  fi
+  if [ -n "$PKG" ]; then
+    waydroid app list 2>/dev/null | grep -q "$PKG" || { echo "FAIL $PKG not listed: $(waydroid app list 2>&1 | head -20)" >>"$LOG"; return 1; }
+    echo "Launching $PKG" >>"$LOG"
+    waydroid app launch "$PKG" >>"$LOG" 2>&1 || { echo "FAIL launch $PKG" >>"$LOG"; return 1; }
+    sleep 3
+  fi
+  echo "show-full-ui foreground" >>"$LOG"
+  waydroid show-full-ui >>"$LOG" 2>&1
+  echo "Android window closed $(date)" >>"$LOG"
+}
+if [ "${1:-}" = "--inner" ]; then shift; inner "$@"; exit $?; fi
+# Already on Wayland? Run directly.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" ]; then
+  inner "$@"; exit $?
+fi
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+# Weston nested on X11 (primary)
+if command -v weston >/dev/null; then
+  SOCK="anonymous-wayland-$$"
+  rm -f "$XDG_RUNTIME_DIR/$SOCK" "$XDG_RUNTIME_DIR/$SOCK.lock"
+  echo "=== nested weston $SOCK $(date) ===" >>"$LOG"
+  weston --backend=x11-backend.so --socket="$SOCK" --fullscreen --idle-time=0 >>"$LOG" 2>&1 &
+  WPID=$!
+  for i in $(seq 1 25); do [ -S "$XDG_RUNTIME_DIR/$SOCK" ] && break; sleep 0.4; done
+  if [ -S "$XDG_RUNTIME_DIR/$SOCK" ]; then
+    WAYLAND_DISPLAY="$SOCK" XDG_SESSION_TYPE=wayland inner "$@"; RC=$?
+    kill "$WPID" 2>/dev/null || true
+    exit $RC
+  fi
+  echo "weston socket never appeared, trying cage" >>"$LOG"
+  kill "$WPID" 2>/dev/null || true
+fi
+# Cage fallback (wlroots X11 backend)
+if command -v cage >/dev/null; then
+  echo "=== nested cage $(date) ===" >>"$LOG"
+  WLR_BACKENDS=x11 XDG_SESSION_TYPE=wayland cage -- /usr/local/bin/evadn-android-run --inner "$@" >>"$LOG" 2>&1
+  exit $?
+fi
+echo "FAIL no weston/cage installed - run Update ANONYMOUS" >>"$LOG"
+zenity --error --width=520 --title="Android Apps" --text="Android needs its Wayland window helper (weston/cage), which is missing.\n\nRun Update ANONYMOUS, then try again." 2>/dev/null || true
+exit 1
+WAYLAND_EOF
+sudo chmod 755 /usr/local/bin/evadn-android-run
+echo "  Nested Wayland helper: $(command -v weston || echo no-weston) $(command -v cage || echo no-cage)"
 echo "options binder_linux devices=binder,hwbinder,vndbinder" | sudo tee /etc/modprobe.d/anonymous-binder.conf >/dev/null
 echo "binder_linux" | sudo tee /etc/modules-load.d/evadn-waydroid.conf >/dev/null
 sudo tee /usr/local/bin/evadn-android-app >/dev/null <<'ANDROID_EOF'
@@ -20028,12 +20105,8 @@ Download and set it up now?" || exit 0
   xfce4-terminal --title="Setting up Android Apps" -e "bash -c 'sudo waydroid init || sudo waydroid init; echo; echo Setup finished. Press Enter.; read -r'"
   exit 0
 fi
-waydroid session start >/dev/null 2>&1 &
-sleep 3
-if [ -n "$APK" ]; then
-  waydroid app install "$APK" && zenity --info --text="Installed. Opening Android Apps..." --timeout=3
-fi
-exec waydroid show-full-ui
+# 1.1.2: nested Wayland (XFCE is X11, Waydroid session needs Wayland)
+exec evadn-android-run app "$APK"
 ANDROID_EOF
 sudo chmod 755 /usr/local/bin/evadn-android-app
 sudo modprobe binder_linux devices=binder,hwbinder,vndbinder 2>/dev/null || true
@@ -20290,29 +20363,10 @@ if [ ! -f /var/lib/waydroid/images/system.img ]; then
   exit 0
 fi
 echo "waydroid status before:"; waydroid status 2>&1 | head -10
-zenity --info --width=460 --title="SKY EVADER" --text="Starting Android and opening SKY EVADER..." --timeout=5 2>/dev/null || true
-# Start container/session and WAIT for it (old version slept 3s then
-# show-full-ui silently died if the session was not up yet).
-sudo waydroid container start 2>/dev/null || true
-waydroid session start 2>/dev/null &
-for i in $(seq 1 30); do
-  waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" && break
-  sleep 2
-done
-echo "waydroid status after wait:"; waydroid status 2>&1 | head -10
-waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" || fail "Android session did not start. Reboot once and click SKY EVADER again."
-if ! waydroid app list 2>/dev/null | grep -q "$PKG"; then
-  echo "Installing $APK ..."
-  waydroid app install "$APK" || fail "SKY EVADER install into Android failed."
-  sleep 2
-fi
-echo "apps:"; waydroid app list 2>&1 | head -30
-waydroid app list 2>/dev/null | grep -q "$PKG" || fail "SKY EVADER installed but Android does not list it ($PKG)."
-echo "Launching $PKG ..."
-waydroid app launch "$PKG" || fail "Android would not launch SKY EVADER ($PKG)."
-# Bring the Android window to front; full UI as fallback view.
-sleep 3
-waydroid show-full-ui 2>/dev/null &
+zenity --info --width=460 --title="SKY EVADER" --text="Starting Android (nested Wayland window) and opening SKY EVADER..." --timeout=5 2>/dev/null || true
+# 1.1.2: session/install/launch/show-full-ui inside nested Weston/cage
+evadn-android-run sky "$APK" "$PKG" || fail "Android/SKY EVADER did not start. Log: ~/.cache/android-waydroid.log - auto-sent to Sammy."
+echo "waydroid status after:"; waydroid status 2>&1 | head -10
 echo "SKY EVADER launch OK $(date)"
 command -v evadn-insights-send >/dev/null && evadn-insights-send sky-evader --if-stale || true
 SKY_EOF
@@ -20328,7 +20382,7 @@ Terminal=false
 Categories=AudioVideo;Video;
 EOF
 chmod 755 "$HOME/Desktop/SKY EVADER.desktop"
-echo "  SKY EVADER desktop icon ready (1.1.0 launcher: waits, verifies, logs)."
+echo "  SKY EVADER desktop icon ready (1.1.2 nested-Wayland launcher: waits, verifies, logs)."
 
 
 echo "[17/17] Auto-send update result to Sammy (Josh approved)..."
@@ -20411,7 +20465,7 @@ def main():
         "log_tail": tail[-10000:],
     }
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.1"}, method="POST")
+                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.2"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             print("Update result sent to Sammy:", r.read().decode()[:120])
