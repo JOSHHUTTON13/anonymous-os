@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.1.0 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.1.1 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.0"
+VERSION="1.1.1"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -5258,7 +5258,7 @@ CURRENT=\$(awk \"{print \\\$2}\" /etc/evadn-release 2>/dev/null)
 if [ -n \"\$LATEST\" ] && [ \"\$LATEST\" != \"\$CURRENT\" ]; then
   echo \"  NEW ANONYMOUS \$LATEST IS AVAILABLE (you have \$CURRENT).\"
   echo \"  Upgrading in place now (no reinstall, no prompts)...\"
-  case \"\y\" in
+  case "y" in
     y|Y)
       if curl -fsSL https://joshhutton13.github.io/anonymous-os/upgrade.sh -o /tmp/anonymous-upgrade.sh; then
         bash /tmp/anonymous-upgrade.sh
@@ -20411,7 +20411,7 @@ def main():
         "log_tail": tail[-10000:],
     }
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json"}, method="POST")
+                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.1"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             print("Update result sent to Sammy:", r.read().decode()[:120])
