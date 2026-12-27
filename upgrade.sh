@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.6"
+VERSION="1.1.8"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -21195,3 +21195,99 @@ anonymous_audio_fix_main() (
 if [ "${ANON_AUDIO_FIX_NO_AUTORUN:-0}" != "1" ]; then
     anonymous_audio_fix_main "$@" || true
 fi
+
+# ===== ANONYMOUS 1.1.8: EVADN launch fix + Android MAC/IP randomize =====
+# EVADN launcher was already SKY-identical; failures were stale/FROZEN
+# session + clicking while Android already open. Fix: if session RUNNING,
+# launch EVADN inside it; else unfreeze/stop stale session, retry once.
+# MAC: random locally-administered hwaddr in LXC config each boot via
+# systemd unit before waydroid-container; DHCP lease cleared -> new IP.
+# No serial spoofing.
+echo "[1.1.8] EVADN Messenger launch fix + Android MAC/IP randomize..."
+sudo tee /usr/local/bin/anonymous-android-mac-randomize >/dev/null <<'MAC_EOF'
+#!/bin/bash
+# Randomize Waydroid Android MAC (and thus DHCP IP) each boot.
+CFG="/var/lib/waydroid/lxc/waydroid/config"
+[ -f "$CFG" ] || exit 0
+# Locally administered, unicast: first octet x2/x6/xA/xE
+B=$(od -An -N5 -tu1 /dev/urandom)
+set -- $B
+MAC=$(printf '02:%02x:%02x:%02x:%02x:%02x' "$1" "$2" "$3" "$4" "$5")
+if grep -q '^lxc.net.0.hwaddr' "$CFG"; then
+  sed -i "s|^lxc.net.0.hwaddr.*|lxc.net.0.hwaddr = $MAC|" "$CFG"
+else
+  echo "lxc.net.0.hwaddr = $MAC" >> "$CFG"
+fi
+# Clear DHCP leases so Android gets a fresh IP for the new MAC
+rm -f /var/lib/misc/dnsmasq.waydroid0.leases /var/lib/misc/dnsmasq.leases 2>/dev/null || true
+echo "ANONYMOUS Android MAC randomized: $MAC"
+MAC_EOF
+sudo chmod 755 /usr/local/bin/anonymous-android-mac-randomize
+sudo tee /etc/systemd/system/anonymous-android-mac.service >/dev/null <<'UNIT_EOF'
+[Unit]
+Description=ANONYMOUS randomize Android (Waydroid) MAC/IP each boot
+Before=waydroid-container.service
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/anonymous-android-mac-randomize
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+UNIT_EOF
+sudo systemctl daemon-reload 2>/dev/null || true
+sudo systemctl enable anonymous-android-mac.service 2>/dev/null || true
+# Apply once now if Android session is stopped (next launch = new MAC/IP)
+if ! waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING"; then
+  sudo /usr/local/bin/anonymous-android-mac-randomize || true
+fi
+# --- EVADN launcher v2 (SKY pattern + running-session + retry) ---
+sudo tee /usr/local/bin/evadn-evadn-messenger >/dev/null <<'EVADN118_EOF'
+#!/bin/bash
+APK="$HOME/Downloads/EvadnMessenger-1.4.13.apk"
+PKG="app.josh.evadn.test"
+mkdir -p "$HOME/Downloads" "$HOME/.cache"
+LOG="$HOME/.cache/evadn-messenger.log"
+exec >>"$LOG" 2>&1
+echo "=== EVADN MESSENGER launch $(date) (1.1.8) ==="
+fail() {
+  echo "EVADN MESSENGER FAIL: $1"
+  command -v evadn-insights-send >/dev/null && evadn-insights-send evadn-messenger || true
+  zenity --error --width=620 --title="EVADN MESSENGER did not open" \
+    --text="$1\n\nLast log lines:\n$(tail -15 "$LOG")\n\nThis failure was auto-sent to Sammy (if auto-send is on). Log: ~/.cache/evadn-messenger.log" 2>/dev/null || true
+  exit 1
+}
+[ -s "$APK" ] || curl -fL -o "$APK" https://joshhutton13.github.io/anonymous-os/EvadnMessenger-1.4.13.apk || fail "EVADN download failed. Check Wi-Fi, run Update ANONYMOUS."
+[ -e /dev/vndbinder ] || fail "Android binder not ready. REBOOT once, click EVADN again."
+[ -f /var/lib/waydroid/images/system.img ] || fail "Android setup missing. Open Android Apps first."
+# Audio socket live before session (1.1.7 fix, SKY-proven)
+[ -x /usr/local/bin/anonymous-audio-fix ] && /usr/local/bin/anonymous-audio-fix --prepare || true
+waydroid status 2>&1 | head -10
+# Already open (e.g. SKY EVADER running)? Launch EVADN inside it.
+if waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING"; then
+  echo "Session RUNNING - launching EVADN inside existing Android"
+  waydroid app list 2>/dev/null | grep -q "$PKG" || waydroid app install "$APK" || true
+  waydroid app launch "$PKG" && waydroid show-full-ui && { echo "EVADN launch OK (existing session)"; exit 0; }
+  echo "Existing-session launch failed, falling through to fresh start"
+fi
+# Clear stale/frozen session, then SKY-identical fresh start, retry once
+for attempt in 1 2; do
+  echo "Fresh Android start attempt $attempt"
+  waydroid session stop 2>/dev/null || true
+  sudo -n systemctl restart waydroid-container 2>/dev/null || systemctl restart waydroid-container 2>/dev/null || true
+  sleep 3
+  if evadn-android-run sky "$APK" "$PKG"; then
+    echo "EVADN MESSENGER launch OK $(date)"
+    command -v evadn-insights-send >/dev/null && evadn-insights-send evadn-messenger --if-stale || true
+    exit 0
+  fi
+  echo "Attempt $attempt failed"
+done
+fail "Android/EVADN MESSENGER did not start after 2 tries. Log: ~/.cache/android-waydroid.log - auto-sent to Sammy."
+EVADN118_EOF
+sudo chmod 755 /usr/local/bin/evadn-evadn-messenger
+# Version bump inside OS
+echo "ANONYMOUS 1.1.8" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.8: EVADN retry/running-session launch + Android MAC/IP randomize each boot (no serial spoof)."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.7" evadn-insights-send update --force || true
+# ===== end 1.1.8 =====
