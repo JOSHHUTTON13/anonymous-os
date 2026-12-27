@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.1.4 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.1.5 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.4"
+VERSION="1.1.5"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -19998,12 +19998,27 @@ echo "  If it still looks old: log out and back in once."
 echo "[15/17] Android Apps binder + nested Wayland fix (Waydroid on X11)..."
 # 1.1.4 root cause: XFCE session is X11; Waydroid session needs a Wayland
 # compositor, so it stayed STOPPED. Nested Weston/cage window fixes it.
-sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y weston cage || true
+sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y weston cage wmctrl xdotool x11-xserver-utils || true
 sudo systemctl enable --now waydroid-container 2>/dev/null || true
-# 1.1.4: set Waydroid props NOW (sudo available in upgrade) so the
+# 1.1.5 FULLSCREEN: Android was half/quarter screen because Weston
+# X11 output defaulted small and Waydroid had no width/height props.
+# Detect native display (HP EliteBook = 1600x900) and pin both.
+ANON_DISP_W=""; ANON_DISP_H=""
+if [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null 2>&1; then
+  ANON_MODE="$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')"
+  ANON_DISP_W="${ANON_MODE%x*}"; ANON_DISP_H="${ANON_MODE#*x}"
+fi
+case "$ANON_DISP_W" in ''|*[!0-9]*) ANON_DISP_W=1600;; esac
+case "$ANON_DISP_H" in ''|*[!0-9]*) ANON_DISP_H=900;; esac
+echo "  Android fullscreen size: ${ANON_DISP_W}x${ANON_DISP_H}"
+mkdir -p "$HOME/.config/anonymous"
+printf '%s %s\n' "$ANON_DISP_W" "$ANON_DISP_H" > "$HOME/.config/anonymous/android-size"
+# Set Waydroid props NOW (sudo available in upgrade) so the
 # launcher never needs sudo/password. Single fullscreen window.
 sudo waydroid prop set persist.waydroid.multi_windows false 2>/dev/null || true
 sudo waydroid prop set persist.waydroid.cursor_on_subsurface false 2>/dev/null || true
+sudo waydroid prop set persist.waydroid.width "$ANON_DISP_W" 2>/dev/null || true
+sudo waydroid prop set persist.waydroid.height "$ANON_DISP_H" 2>/dev/null || true
 # 1.1.4: passwordless exact read-only commands for the launcher
 # (boot check + app pid + container start). Nothing else.
 echo "$USER ALL=(root) NOPASSWD: /usr/bin/waydroid shell getprop sys.boot_completed, /usr/bin/waydroid shell pidof app.liverail.tv.test, /usr/bin/systemctl start waydroid-container" | sudo tee /etc/sudoers.d/anonymous-waydroid >/dev/null
@@ -20011,7 +20026,7 @@ sudo chmod 440 /etc/sudoers.d/anonymous-waydroid
 sudo visudo -cf /etc/sudoers.d/anonymous-waydroid 2>/dev/null || sudo rm -f /etc/sudoers.d/anonymous-waydroid
 sudo tee /usr/local/bin/evadn-android-run >/dev/null <<'WAYLAND_EOF'
 #!/bin/bash
-# ANONYMOUS 1.1.4: Waydroid on XFCE/X11 via nested Wayland, persistent.
+# ANONYMOUS 1.1.5: Waydroid on XFCE/X11 via nested Wayland, persistent.
 # 1.1.3 failure: cage's only client was this script; `waydroid
 # show-full-ui` returns immediately after asking Android to show, so
 # the script ended, cage exited, and SKY EVADER "came up then
@@ -20056,6 +20071,52 @@ app_pid() { # echoes pid of $PKG inside Android, empty if not running
   timeout 10 sudo -n waydroid shell pidof "$PKG" 2>/dev/null | tr -d '\r' | tail -1
 }
 session_running() { waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING"; }
+# 1.1.5: native display size (xrandr -> saved upgrade size -> 1600x900)
+detect_size() {
+  DISP_W=""; DISP_H=""
+  if [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null 2>&1; then
+    MODE="$(xrandr 2>/dev/null | awk '/\*/{print $1; exit}')"
+    DISP_W="${MODE%x*}"; DISP_H="${MODE#*x}"
+  fi
+  if [ -z "$DISP_W" ] && [ -r "$HOME/.config/anonymous/android-size" ]; then
+    read -r DISP_W DISP_H < "$HOME/.config/anonymous/android-size" || true
+  fi
+  case "$DISP_W" in ''|*[!0-9]*) DISP_W=1600;; esac
+  case "$DISP_H" in ''|*[!0-9]*) DISP_H=900;; esac
+  export DISP_W DISP_H
+  log "display size ${DISP_W}x${DISP_H}"
+}
+# 1.1.5: force the compositor X11 window fullscreen (wmctrl/xdotool).
+# Weston --fullscreen is ignored by some x11-backend builds, which
+# left Android at half/quarter screen. Retry a few times: the window
+# may map after we start.
+force_fullscreen() {
+  [ -n "${DISPLAY:-}" ] || return 0
+  detect_size
+  for _try in 1 2 3 4 5 6; do
+    WID=""
+    if command -v xdotool >/dev/null 2>&1; then
+      WID="$(xdotool search --onlyvisible --class weston 2>/dev/null | tail -1)"
+      [ -z "$WID" ] && WID="$(xdotool search --onlyvisible --name 'Weston' 2>/dev/null | tail -1)"
+      [ -z "$WID" ] && WID="$(xdotool search --onlyvisible --class cage 2>/dev/null | tail -1)"
+    fi
+    if [ -n "$WID" ]; then
+      xdotool windowmove "$WID" 0 0 windowsize "$WID" "$DISP_W" "$DISP_H" 2>/dev/null || true
+      if command -v wmctrl >/dev/null 2>&1; then
+        wmctrl -i -r "$WID" -e "0,0,0,$DISP_W,$DISP_H" 2>/dev/null || true
+        wmctrl -i -r "$WID" -b add,fullscreen 2>/dev/null || true
+      fi
+      log "forced compositor window $WID to ${DISP_W}x${DISP_H} fullscreen (try $_try)"
+      return 0
+    fi
+    if command -v wmctrl >/dev/null 2>&1; then
+      wmctrl -r "Weston" -e "0,0,0,$DISP_W,$DISP_H" 2>/dev/null && \
+      wmctrl -r "Weston" -b add,fullscreen 2>/dev/null && { log "wmctrl fullscreen by title"; return 0; }
+    fi
+    sleep 1
+  done
+  log "force_fullscreen: compositor window not found (weston output size still set)"
+}
 
 supervise() {
   MODE="$1"; APK="${2:-}"; PKG="${3:-}"
@@ -20101,6 +20162,7 @@ supervise() {
   launch_app
   log "show-full-ui (returns immediately; supervisor keeps compositor alive)"
   waydroid show-full-ui >>"$LOG" 2>&1; log "show-full-ui rc=$?"
+  force_fullscreen
   report
   # Persistent supervisor: stay alive while compositor window exists.
   # Restart app if it crashes (max 5), re-show UI after each restart.
@@ -20156,7 +20218,11 @@ fi
 # window is how Josh exits Android.
 if command -v weston >/dev/null; then
   mkdir -p "$HOME/.config"
-  cat > "$HOME/.config/weston.ini" <<'WESTON_INI'
+  detect_size
+  # 1.1.5: pin Weston X11 output to native size. --fullscreen alone
+  # was ignored -> half/quarter-screen Android. [output] mode +
+  # --width/--height + wmctrl fullscreen (in supervisor) together.
+  cat > "$HOME/.config/weston.ini" <<WESTON_INI
 [core]
 idle-time=0
 [shell]
@@ -20164,12 +20230,16 @@ background-color=0xff000000
 panel-position=none
 locking=false
 animation=none
+[output]
+name=X1
+mode=${DISP_W}x${DISP_H}
 WESTON_INI
   SOCK="anonymous-wayland-$$"
   rm -f "$XDG_RUNTIME_DIR/$SOCK" "$XDG_RUNTIME_DIR/$SOCK.lock"
-  log "=== nested weston persistent software-GL $SOCK ==="
+  log "=== nested weston persistent software-GL $SOCK ${DISP_W}x${DISP_H} ==="
   LIBGL_ALWAYS_SOFTWARE=1 weston --backend=x11-backend.so --socket="$SOCK" \
-    --fullscreen --idle-time=0 --config="$HOME/.config/weston.ini" >>"$LOG" 2>&1 &
+    --width="$DISP_W" --height="$DISP_H" --fullscreen --idle-time=0 \
+    --config="$HOME/.config/weston.ini" >>"$LOG" 2>&1 &
   COMPOSITOR_PID=$!
   export COMPOSITOR_PID
   for i in $(seq 1 25); do [ -S "$XDG_RUNTIME_DIR/$SOCK" ] && break; sleep 0.4; done
@@ -20185,8 +20255,11 @@ fi
 # Android is up, so cage stays alive (1.1.3 bug was it returning).
 if command -v cage >/dev/null; then
   log "=== nested cage fallback, supervisor inside ==="
+  detect_size
+  # cage fullscreen: wlroots x11 backend sizes to the X window; pin
+  # output via WLR env and let supervisor wmctrl-fullscreen it too.
   WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
-  LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=wayland \
+  WLR_X11_OUTPUTS=1 LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=wayland \
     cage -d -- /usr/local/bin/evadn-android-run --supervise "$@" >>"$LOG" 2>&1
   exit $?
 fi
@@ -20511,7 +20584,7 @@ Terminal=false
 Categories=AudioVideo;Video;
 EOF
 chmod 755 "$HOME/Desktop/SKY EVADER.desktop"
-echo "  SKY EVADER desktop icon ready (1.1.4 nested-Wayland launcher: waits, verifies, logs)."
+echo "  SKY EVADER desktop icon ready (1.1.5 fullscreen nested-Wayland launcher: waits, verifies, logs)."
 
 
 echo "[17/17] Auto-send update result to Sammy (Josh approved)..."
@@ -20597,7 +20670,7 @@ def main():
         "log_tail": tail[-10000:],
     }
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.4"}, method="POST")
+                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.5"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             print("Update result sent to Sammy:", r.read().decode()[:120])
