@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.0.6 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.0.7 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.0.6"
+VERSION="1.0.7"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -15,11 +15,15 @@ if [ "$(id -u)" = "0" ] && [ -n "${SUDO_USER:-}" ]; then
   echo "Run me as your normal user, not with sudo in front. I will ask for the password."
   exit 1
 fi
+LOG="$HOME/anonymous-upgrade.log"
+exec > >(tee -a "$LOG") 2>&1
+echo "=== ANONYMOUS upgrade $VERSION started $(date) user=$USER display=${DISPLAY:-none} ==="
+trap 'echo "=== upgrade exit code $? at $(date) - log: $LOG ==="' EXIT
 sudo -v || { echo "Need sudo to upgrade."; exit 1; }
 
 echo "[1/15] Packages..."
 sudo apt-get update
-sudo apt-get install -y network-manager-gnome gnome-software gnome-software-plugin-flatpak flatpak curl zenity alien gdebi wmctrl xdotool libxdo3 gstreamer1.0-pipewire || true
+sudo apt-get install -y network-manager-gnome gnome-software gnome-software-plugin-flatpak flatpak curl zenity alien gdebi wmctrl xdotool python3-gi gir1.2-gtk-3.0 python3-cairo libxdo3 gstreamer1.0-pipewire || true
 # StatusNotifier plugin where the release has it (XFCE 4.18 panel has it built in)
 sudo apt-get install -y xfce4-statusnotifier-plugin 2>/dev/null || true
 
@@ -742,6 +746,13 @@ class Pet(Gtk.Window):
         return True
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        print("frames:", FRAMES)
+        ok = all(os.path.exists(f) for f in FRAMES) and len(FRAMES) == 8
+        for f in FRAMES:
+            GdkPixbuf.Pixbuf.new_from_file(f)
+        print("SAMMY PET SELFTEST", "OK" if ok else "FAIL")
+        sys.exit(0 if ok else 1)
     if os.path.exists(os.path.expanduser("~/.config/evadn-sammy-pet-off")) \
             and "--force" not in sys.argv:
         sys.exit(0)
@@ -753,12 +764,12 @@ sudo tee /usr/local/bin/evadn-sammy-pet-toggle >/dev/null <<'TOG_EOF'
 #!/bin/bash
 # Toggle Virtual Sammy desktop pet on/off (autostart default on).
 OFF="$HOME/.config/evadn-sammy-pet-off"
-if pgrep -f evadn-sammy-pet >/dev/null 2>&1; then
-  pkill -f evadn-sammy-pet; touch "$OFF"
+if pgrep -f "^python3 /usr/local/bin/evadn-sammy-pet" >/dev/null 2>&1; then
+  pkill -f "^python3 /usr/local/bin/evadn-sammy-pet"; touch "$OFF"
   zenity --info --title="Sammy Pet" --text="Virtual Sammy turned OFF.\nClick Sammy Pet again to turn her back on." 2>/dev/null
 else
   rm -f "$OFF"
-  nohup evadn-sammy-pet --force >/dev/null 2>&1 &
+  mkdir -p "$HOME/.cache"; nohup evadn-sammy-pet --force >>"$HOME/.cache/sammy-pet.log" 2>&1 &
   zenity --info --title="Sammy Pet" --text="Virtual Sammy is ON - she walks, waves and sits on your desktop.\nClick her to Talk to Sammy. Right-click her for Wave/Sit/Walk/Off." 2>/dev/null
 fi
 TOG_EOF
@@ -790,8 +801,10 @@ rm -f "$HOME/.config/evadn-sammy-pet-off"
 if [ -n "${DISPLAY:-}" ]; then
   pkill -f evadn-sammy-pet 2>/dev/null || true
   sleep 1
-  nohup evadn-sammy-pet --force >/dev/null 2>&1 &
+  mkdir -p "$HOME/.cache"; nohup evadn-sammy-pet --force >>"$HOME/.cache/sammy-pet.log" 2>&1 &
 fi
+echo "  Sammy pet self-test:"; evadn-sammy-pet --selftest || echo "  SELFTEST FAILED - see ~/.cache/sammy-pet.log"
+sleep 2; pgrep -af "^python3 /usr/local/bin/evadn-sammy-pet" || { echo "  Pet not running, retrying with log:"; cat "$HOME/.cache/sammy-pet.log" 2>/dev/null | tail -20; }
 echo "  Virtual Sammy now full-body: walks, waves, sits, idles."
 echo "  Click her to chat, right-click Wave/Sit/Walk/Off. No camera/mic."
 
@@ -862,6 +875,9 @@ echo "[14/15] Windows-style taskbar (dark bar, Start, pinned, tray, clock)..."
 # config into the existing user profile, forces it through xfconf, then
 # restarts the panel and verifies by reading the values back.
 PANEL_DIR="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
+# 1.0.6 BUG: xfconfd held old config in memory and overwrote the XML.
+pkill -x xfce4-panel 2>/dev/null || true; sleep 1
+pkill -x xfconfd 2>/dev/null || true; sleep 1
 mkdir -p "$PANEL_DIR" "$HOME/.config/gtk-3.0"
 [ -f "$PANEL_DIR/xfce4-panel.xml" ] && cp -f "$PANEL_DIR/xfce4-panel.xml" "$PANEL_DIR/xfce4-panel.xml.bak-1.0.5"
 cat > "$PANEL_DIR/xfce4-panel.xml" <<'PANEL_EOF'
@@ -956,9 +972,9 @@ if command -v xfconf-query >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
   xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title -n -t string -s "Start" 2>/dev/null || true
   xfconf-query -c xfce4-panel -p /plugins/plugin-1/show-button-title -n -t bool -s true 2>/dev/null || true
   # Restart panel so the new config is what is on screen
-  xfce4-panel -r 2>/dev/null || { pkill xfce4-panel 2>/dev/null; sleep 1; nohup xfce4-panel >/dev/null 2>&1 & }
+  nohup xfce4-panel >>"$HOME/anonymous-upgrade.log" 2>&1 &
   sleep 2
-  echo "  Taskbar verify: style=$(xfconf-query -c xfce4-panel -p /panels/panel-1/background-style 2>/dev/null) size=$(xfconf-query -c xfce4-panel -p /panels/panel-1/size 2>/dev/null) start=$(xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title 2>/dev/null)"
+  echo "  Taskbar verify: style=$(xfconf-query -c xfce4-panel -p /panels/panel-1/background-style 2>/dev/null) size=$(xfconf-query -c xfce4-panel -p /panels/panel-1/size 2>/dev/null) start=$(xfconf-query -c xfce4-panel -p /plugins/plugin-1/button-title 2>/dev/null) plugins=$(xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null | tr '\n' ' ')"
 else
   echo "  Taskbar config written - it applies at next login (no display now)."
 fi
