@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.5"
+VERSION="1.1.6"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -5325,23 +5325,30 @@ Terminal=false
 Categories=AudioVideo;Video;Player;
 EOF
 sudo chmod 644 /usr/share/applications/anonymous-stremio.desktop
-# EVADN Messenger icon: restore if missing, never overwrite Josh's copy
-if [ ! -f "$HOME/Desktop/EVADN Messenger.desktop" ]; then
-  cat > "$HOME/Desktop/EVADN Messenger.desktop" <<'EOF'
+# EVADN Messenger 1.1.6: BOTH icons kept - Android APK + web shortcut
+cat > "$HOME/Desktop/EVADN Messenger.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=EVADN Messenger
-Comment=EVADN Messenger web
+Name=EVADN Messenger (App)
+Comment=EVADN Messenger Android app via Waydroid
+Exec=evadn-evadn-messenger
+Icon=chat
+Terminal=false
+Categories=Network;
+EOF
+chmod 755 "$HOME/Desktop/EVADN Messenger.desktop"
+cat > "$HOME/Desktop/EVADN Messenger Web.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=EVADN Messenger (Web)
+Comment=EVADN Messenger web version in the browser
 Exec=evadn-browser https://evadn-web.vapestationnz.workers.dev
 Icon=chat
 Terminal=false
 Categories=Network;
 EOF
-  chmod 755 "$HOME/Desktop/EVADN Messenger.desktop"
-  echo "  EVADN Messenger desktop icon restored."
-else
-  echo "  EVADN Messenger desktop icon present."
-fi
+chmod 755 "$HOME/Desktop/EVADN Messenger Web.desktop"
+echo "  EVADN Messenger icons: (App) Android + (Web) browser - both kept."
 # V380 Pro: Josh's Windows app via Wine works, cameras visible, but
 # F11/double-click fullscreen does not fill the screen. Helper toggles
 # real X11 fullscreen on the V380 window with wmctrl/xdotool, and the
@@ -20021,12 +20028,12 @@ sudo waydroid prop set persist.waydroid.width "$ANON_DISP_W" 2>/dev/null || true
 sudo waydroid prop set persist.waydroid.height "$ANON_DISP_H" 2>/dev/null || true
 # 1.1.4: passwordless exact read-only commands for the launcher
 # (boot check + app pid + container start). Nothing else.
-echo "$USER ALL=(root) NOPASSWD: /usr/bin/waydroid shell getprop sys.boot_completed, /usr/bin/waydroid shell pidof app.liverail.tv.test, /usr/bin/systemctl start waydroid-container" | sudo tee /etc/sudoers.d/anonymous-waydroid >/dev/null
+echo "$USER ALL=(root) NOPASSWD: /usr/bin/waydroid shell getprop sys.boot_completed, /usr/bin/waydroid shell pidof app.liverail.tv.test, /usr/bin/waydroid shell pidof app.josh.evadn.test, /usr/bin/systemctl start waydroid-container" | sudo tee /etc/sudoers.d/anonymous-waydroid >/dev/null
 sudo chmod 440 /etc/sudoers.d/anonymous-waydroid
 sudo visudo -cf /etc/sudoers.d/anonymous-waydroid 2>/dev/null || sudo rm -f /etc/sudoers.d/anonymous-waydroid
 sudo tee /usr/local/bin/evadn-android-run >/dev/null <<'WAYLAND_EOF'
 #!/bin/bash
-# ANONYMOUS 1.1.5: Waydroid on XFCE/X11 via nested Wayland, persistent.
+# ANONYMOUS 1.1.6: Waydroid on XFCE/X11 via nested Wayland, persistent.
 # 1.1.3 failure: cage's only client was this script; `waydroid
 # show-full-ui` returns immediately after asking Android to show, so
 # the script ended, cage exited, and SKY EVADER "came up then
@@ -20492,14 +20499,25 @@ fi
 sudo tee /usr/share/applications/evadn-messenger.desktop >/dev/null <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=EVADN Messenger
-Comment=EVADN Messenger web
-Exec=evadn-browser https://evadn-web.vapestationnz.workers.dev
+Name=EVADN Messenger (App)
+Comment=EVADN Messenger Android app via Waydroid
+Exec=evadn-evadn-messenger
 Icon=chat
 Terminal=false
 Categories=Network;
 EOF
 sudo chmod 644 /usr/share/applications/evadn-messenger.desktop
+sudo tee /usr/share/applications/evadn-messenger-web.desktop >/dev/null <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=EVADN Messenger (Web)
+Comment=EVADN Messenger web version in the browser
+Exec=evadn-browser https://evadn-web.vapestationnz.workers.dev
+Icon=chat
+Terminal=false
+Categories=Network;
+EOF
+sudo chmod 644 /usr/share/applications/evadn-messenger-web.desktop
 sudo update-desktop-database /usr/share/applications 2>/dev/null || true
 if [ -n "${DISPLAY:-}" ] && command -v xfconf-query >/dev/null 2>&1; then
   xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids -n -t int -s 1 -t int -s 2 -t int -s 3 -t int -s 4 -t int -s 5 -t int -s 6 -t int -s 7 -t int -s 8 -t int -s 9 -t int -s 10 -t int -s 11 -t int -s 12 -t int -s 13 -t int -s 14 2>/dev/null || true
@@ -20584,7 +20602,71 @@ Terminal=false
 Categories=AudioVideo;Video;
 EOF
 chmod 755 "$HOME/Desktop/SKY EVADER.desktop"
-echo "  SKY EVADER desktop icon ready (1.1.5 fullscreen nested-Wayland launcher: waits, verifies, logs)."
+echo "  SKY EVADER desktop icon ready (1.1.6 fullscreen nested-Wayland launcher: waits, verifies, logs)."
+
+# --- EVADN MESSENGER Android .apk v1.4.13 (Waydroid; web icon kept too) ---
+sudo tee /usr/local/bin/evadn-evadn-messenger >/dev/null <<'EVADN_EOF'
+#!/bin/bash
+# EVADN MESSENGER v1.4.13 Android APK via Waydroid. Downloads APK once.
+APK="$HOME/Downloads/EvadnMessenger-1.4.13.apk"
+PKG="app.josh.evadn.test"
+mkdir -p "$HOME/Downloads" "$HOME/.cache"
+LOG="$HOME/.cache/evadn-messenger.log"
+exec >>"$LOG" 2>&1
+echo "=== EVADN MESSENGER launch $(date) ==="
+fail() {
+  echo "EVADN MESSENGER FAIL: $1"
+  command -v evadn-insights-send >/dev/null && evadn-insights-send evadn-messenger || true
+  zenity --error --width=620 --title="EVADN MESSENGER did not open" \
+    --text="$1\n\nLast log lines:\n$(tail -15 "$LOG")\n\nThis failure was auto-sent to Sammy (if auto-send is on). Log: ~/.cache/evadn-messenger.log" 2>/dev/null || true
+  exit 1
+}
+if [ ! -s "$APK" ]; then
+  zenity --info --width=460 --title="EVADN MESSENGER" --text="Downloading EVADN MESSENGER..." --timeout=4 2>/dev/null || true
+  curl -fL -o "$APK" https://joshhutton13.github.io/anonymous-os/EvadnMessenger-1.4.13.apk || fail "EVADN MESSENGER download failed. Check Wi-Fi/clock, run Update ANONYMOUS."
+fi
+echo "APK: $(ls -lh "$APK")"
+echo "binder: $(ls /dev/binder /dev/hwbinder /dev/vndbinder 2>&1)"
+if [ ! -e /dev/vndbinder ]; then
+  fail "Android binder not ready yet. REBOOT once, then click EVADN Messenger again."
+fi
+if [ ! -f /var/lib/waydroid/images/system.img ]; then
+  zenity --question --width=560 --title="EVADN MESSENGER - Android setup" --text="Android (Waydroid) needs its one-time setup download (about 700 MB, vanilla Android, no Google Play).\n\nSet it up now? A terminal will show progress - leave it until it says finished." 2>/dev/null || exit 0
+  xfce4-terminal --title="Setting up Android Apps" -e "bash -c 'sudo waydroid init && evadn-evadn-messenger; echo; echo Finished. Press Enter to close.; read -r'"
+  exit 0
+fi
+echo "waydroid status before:"; waydroid status 2>&1 | head -10
+zenity --info --width=460 --title="EVADN MESSENGER" --text="Starting Android (fullscreen) and opening EVADN MESSENGER..." --timeout=5 2>/dev/null || true
+evadn-android-run sky "$APK" "$PKG" || fail "Android/EVADN MESSENGER did not start. Log: ~/.cache/android-waydroid.log - auto-sent to Sammy."
+echo "waydroid status after:"; waydroid status 2>&1 | head -10
+echo "EVADN MESSENGER launch OK $(date)"
+command -v evadn-insights-send >/dev/null && evadn-insights-send evadn-messenger --if-stale || true
+EVADN_EOF
+sudo chmod 755 /usr/local/bin/evadn-evadn-messenger
+cat > "$HOME/Desktop/EVADN Messenger.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=EVADN Messenger (App)
+Comment=EVADN Messenger Android app via Waydroid
+Exec=evadn-evadn-messenger
+Icon=chat
+Terminal=false
+Categories=Network;
+EOF
+chmod 755 "$HOME/Desktop/EVADN Messenger.desktop"
+cat > "$HOME/Desktop/EVADN Messenger Web.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=EVADN Messenger (Web)
+Comment=EVADN Messenger web version in the browser
+Exec=evadn-browser https://evadn-web.vapestationnz.workers.dev
+Icon=chat
+Terminal=false
+Categories=Network;
+EOF
+chmod 755 "$HOME/Desktop/EVADN Messenger Web.desktop"
+echo "  EVADN Messenger icons ready (1.1.6: (App) APK v1.4.13 via fullscreen Waydroid + (Web) browser - both kept)."
+
 
 
 echo "[17/17] Auto-send update result to Sammy (Josh approved)..."
@@ -20655,6 +20737,10 @@ def main():
         "waydroid_status": redact(sh("waydroid status 2>&1 | head -5")),
         "sky_apk_bytes": os.path.getsize(os.path.join(HOME,"Downloads/SkyEvader-3.3.0-test.apk")) if os.path.exists(os.path.join(HOME,"Downloads/SkyEvader-3.3.0-test.apk")) else 0,
         "sky_installed": "app.liverail.tv.test" in sh("waydroid app list 2>/dev/null"),
+        "evadn_icon": os.path.exists(os.path.join(HOME, "Desktop/EVADN Messenger.desktop")),
+        "evadn_apk_bytes": os.path.getsize(os.path.join(HOME,"Downloads/EvadnMessenger-1.4.13.apk")) if os.path.exists(os.path.join(HOME,"Downloads/EvadnMessenger-1.4.13.apk")) else 0,
+        "evadn_installed": "app.josh.evadn.test" in sh("waydroid app list 2>/dev/null"),
+        "evadn_log_tail": redact(sh("tail -30 ~/.cache/evadn-messenger.log 2>/dev/null"))[-3000:],
         "android_log_tail": redact(sh("tail -80 ~/.cache/android-waydroid.log 2>/dev/null"))[-4000:],
         "pet_count": sh("pgrep -fc '^python3 /usr/local/bin/evadn-sammy-pet'"),
         "wallpaper": sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image | head -1 | xargs -I{} xfconf-query -c xfce4-desktop -p {} 2>/dev/null"),
@@ -20670,7 +20756,7 @@ def main():
         "log_tail": tail[-10000:],
     }
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.5"}, method="POST")
+                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.6"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             print("Update result sent to Sammy:", r.read().decode()[:120])
@@ -20702,6 +20788,6 @@ ANON_PREV_VERSION="$ANON_PREV_VERSION" evadn-insights-send update || true
 
 echo
 echo "Done - ANONYMOUS $VERSION."
-echo "Sammy Insights (auto-send toggle: right-click it), Stremio, SKY EVADER on desktop."
+echo "Sammy Insights (auto-send toggle: right-click it), Stremio, SKY EVADER, EVADN Messenger (Android) on desktop."
 echo "open it only when you want help, then read Sammy the ID + one-time code."
 echo "Log out and back in if the tray/wallpaper has not refreshed."
