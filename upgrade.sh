@@ -1,9 +1,9 @@
 #!/bin/bash
-# ANONYMOUS upgrade to 1.1.3 — run on an installed 1.0.x system, no reinstall.
+# ANONYMOUS upgrade to 1.1.4 — run on an installed 1.0.x system, no reinstall.
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.3"
+VERSION="1.1.4"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -19745,7 +19745,7 @@ if __name__ == "__main__":
         sys.exit(0)
     if not FRAMES:
         sys.exit(1)
-    # Single Sammy only (1.1.3): flock, second launch exits quietly
+    # Single Sammy only (1.1.4): flock, second launch exits quietly
     _lock = open(os.path.expanduser("~/.cache/sammy-pet.lock"), "w")
     try:
         fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -19996,111 +19996,164 @@ echo "  dark translucent bar, tray + clock/date bottom-right."
 echo "  If it still looks old: log out and back in once."
 
 echo "[15/17] Android Apps binder + nested Wayland fix (Waydroid on X11)..."
-# 1.1.3 root cause: XFCE session is X11; Waydroid session needs a Wayland
+# 1.1.4 root cause: XFCE session is X11; Waydroid session needs a Wayland
 # compositor, so it stayed STOPPED. Nested Weston/cage window fixes it.
 sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y weston cage || true
 sudo systemctl enable --now waydroid-container 2>/dev/null || true
+# 1.1.4: set Waydroid props NOW (sudo available in upgrade) so the
+# launcher never needs sudo/password. Single fullscreen window.
+sudo waydroid prop set persist.waydroid.multi_windows false 2>/dev/null || true
+sudo waydroid prop set persist.waydroid.cursor_on_subsurface false 2>/dev/null || true
+# 1.1.4: passwordless exact read-only commands for the launcher
+# (boot check + app pid + container start). Nothing else.
+echo "$USER ALL=(root) NOPASSWD: /usr/bin/waydroid shell getprop sys.boot_completed, /usr/bin/waydroid shell pidof app.liverail.tv.test, /usr/bin/systemctl start waydroid-container" | sudo tee /etc/sudoers.d/anonymous-waydroid >/dev/null
+sudo chmod 440 /etc/sudoers.d/anonymous-waydroid
+sudo visudo -cf /etc/sudoers.d/anonymous-waydroid 2>/dev/null || sudo rm -f /etc/sudoers.d/anonymous-waydroid
 sudo tee /usr/local/bin/evadn-android-run >/dev/null <<'WAYLAND_EOF'
 #!/bin/bash
-# ANONYMOUS 1.1.3: Waydroid on XFCE/X11 via nested Wayland.
-# 1.1.3 got session RUNNING but Weston window stayed blank/grey:
-# stale session bound to old compositor + show-full-ui before Android
-# boot completed + nested GL. 1.1.3: cage fullscreen FIRST with pixman
-# software rendering, fresh session every launch, wait sys.boot_completed,
-# then install/launch/show-full-ui. Weston (software GL + config) fallback.
+# ANONYMOUS 1.1.4: Waydroid on XFCE/X11 via nested Wayland, persistent.
+# 1.1.3 failure: cage's only client was this script; `waydroid
+# show-full-ui` returns immediately after asking Android to show, so
+# the script ended, cage exited, and SKY EVADER "came up then
+# disappeared". Inner `sudo` also failed (no terminal to read a
+# password). 1.1.4 fixes:
+#  - Weston runs in the BACKGROUND as a persistent compositor window;
+#    this script supervises Android in a loop and only exits when the
+#    Weston window is closed or Android session stops for good.
+#  - NO sudo in the launcher: container is a systemd service (enabled
+#    at upgrade), props are set at upgrade time, boot check tries
+#    plain waydroid first then `sudo -n` (never prompts; NOPASSWD
+#    drop-in for exact read-only commands installed by upgrade).
+#  - show-full-ui is re-issued if the app process dies; app relaunch
+#    with crash-restart (max 5), verified via pidof inside Android.
+#  - Every failure/success auto-reports with android log tail.
 # Usage: evadn-android-run sky <apk> <package> | app [apk]
 mkdir -p "$HOME/.cache"
 LOG="$HOME/.cache/android-waydroid.log"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
+log() { echo "[$(date '+%H:%M:%S')] $*" >>"$LOG"; }
 restore_wallpaper() {
   [ -n "${DISPLAY:-}" ] && command -v xfconf-query >/dev/null 2>&1 || return 0
   for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
     xfconf-query -c xfce4-desktop -p "$prop" -s "$WALL" 2>/dev/null || true
   done
   xfdesktop --reload 2>/dev/null || true
-  echo "wallpaper restored: $WALL" >>"$LOG"
+  log "wallpaper restored"
 }
-inner() {
+report() { command -v evadn-insights-send >/dev/null && evadn-insights-send sky-evader --force >>"$LOG" 2>&1 || true; }
+# Read-only Android prop, never prompts for a password.
+android_prop() {
+  local v
+  v="$(timeout 10 waydroid shell getprop "$1" 2>/dev/null | tr -d '\r' | tail -1)"
+  [ -n "$v" ] && { echo "$v"; return; }
+  timeout 10 sudo -n waydroid shell getprop "$1" 2>/dev/null | tr -d '\r' | tail -1
+}
+app_pid() { # echoes pid of $PKG inside Android, empty if not running
+  [ -n "${PKG:-}" ] || return 0
+  local v
+  v="$(timeout 10 waydroid shell pidof "$PKG" 2>/dev/null | tr -d '\r' | tail -1)"
+  [ -n "$v" ] && { echo "$v"; return; }
+  timeout 10 sudo -n waydroid shell pidof "$PKG" 2>/dev/null | tr -d '\r' | tail -1
+}
+session_running() { waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING"; }
+
+supervise() {
   MODE="$1"; APK="${2:-}"; PKG="${3:-}"
-  echo "=== Android inner $(date) mode=$MODE WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none} renderer=${WLR_RENDERER:-weston} ===" >>"$LOG"
-  sudo systemctl enable --now waydroid-container >>"$LOG" 2>&1 || sudo waydroid container start >>"$LOG" 2>&1 || true
-  # Single fullscreen Android window, no multi-window subsurfaces (blank on cage/weston)
-  sudo waydroid prop set persist.waydroid.multi_windows false >>"$LOG" 2>&1 || true
-  sudo waydroid prop set persist.waydroid.cursor_on_subsurface false >>"$LOG" 2>&1 || true
-  # Fresh session bound to THIS compositor (stale RUNNING session = blank window)
+  log "=== Android supervise mode=$MODE WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-none} ==="
+  # Container: systemd service, start via polkit (no password) if needed.
+  if ! systemctl is-active --quiet waydroid-container 2>/dev/null; then
+    log "starting waydroid-container via systemctl (polkit, no sudo)"
+    systemctl start waydroid-container >>"$LOG" 2>&1 || \
+      sudo -n systemctl start waydroid-container >>"$LOG" 2>&1 || true
+  fi
+  # Fresh session bound to THIS compositor (stale session = blank window)
   waydroid session stop >>"$LOG" 2>&1 || true
   sleep 2
-  waydroid session start >>"$LOG" 2>&1 &
-  for i in $(seq 1 45); do
-    waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" && break
-    sleep 2
-  done
-  echo "status: $(waydroid status 2>&1 | tr '\n' ' ')" >>"$LOG"
-  waydroid status 2>/dev/null | grep -qi "Session:.*RUNNING" || { echo "FAIL session not RUNNING" >>"$LOG"; return 1; }
-  # Wait for Android itself to finish booting before UI (early show-full-ui = grey blank)
+  nohup waydroid session start >>"$LOG" 2>&1 &
+  for i in $(seq 1 45); do session_running && break; sleep 2; done
+  log "status: $(waydroid status 2>&1 | tr '\n' ' ')"
+  session_running || { log "FAIL session not RUNNING"; report; return 1; }
+  # Wait for Android boot before UI (early show-full-ui = blank blue)
   BOOTED=""
   for i in $(seq 1 60); do
-    B="$(sudo waydroid shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | tail -1)"
+    B="$(android_prop sys.boot_completed)"
     [ "$B" = "1" ] && { BOOTED=1; break; }
     sleep 3
   done
-  echo "sys.boot_completed=${B:-?} booted=${BOOTED:-timeout}" >>"$LOG"
-  echo "props: multi_windows=$(sudo waydroid prop get persist.waydroid.multi_windows 2>/dev/null) $(waydroid status 2>&1 | tr '\n' ' ')" >>"$LOG"
+  log "sys.boot_completed=${B:-?} booted=${BOOTED:-timeout}"
   if [ -n "$APK" ] && [ -s "$APK" ]; then
     if [ -z "$PKG" ] || ! waydroid app list 2>/dev/null | grep -q "$PKG"; then
-      echo "Installing $APK" >>"$LOG"
-      waydroid app install "$APK" >>"$LOG" 2>&1 || { echo "FAIL install" >>"$LOG"; return 1; }
+      log "Installing $APK"
+      waydroid app install "$APK" >>"$LOG" 2>&1 || { log "FAIL install"; report; return 1; }
       sleep 2
     fi
   fi
   if [ -n "$PKG" ]; then
-    waydroid app list 2>/dev/null | grep -q "$PKG" || { echo "FAIL $PKG not listed: $(waydroid app list 2>&1 | head -20)" >>"$LOG"; return 1; }
-    echo "Launching $PKG" >>"$LOG"
-    waydroid app launch "$PKG" >>"$LOG" 2>&1 || { echo "FAIL launch $PKG" >>"$LOG"; return 1; }
-    sleep 5
+    waydroid app list 2>/dev/null | grep -q "$PKG" || { log "FAIL $PKG not listed"; report; return 1; }
   fi
-  echo "show-full-ui foreground $(date)" >>"$LOG"
-  waydroid show-full-ui >>"$LOG" 2>&1; RC=$?
-  echo "show-full-ui exited rc=$RC $(date)" >>"$LOG"
-  # If it died instantly, retry once (boot race)
-  if [ "$RC" != "0" ]; then
-    sleep 5
-    echo "show-full-ui retry" >>"$LOG"
-    [ -n "$PKG" ] && waydroid app launch "$PKG" >>"$LOG" 2>&1 || true
-    sleep 3
-    waydroid show-full-ui >>"$LOG" 2>&1; RC=$?
-    echo "show-full-ui retry exited rc=$RC" >>"$LOG"
-  fi
-  echo "Android window closed $(date)" >>"$LOG"
-  return $RC
+  launch_app() {
+    [ -n "$PKG" ] || return 0
+    log "Launching $PKG"
+    waydroid app launch "$PKG" >>"$LOG" 2>&1
+    for i in $(seq 1 10); do [ -n "$(app_pid)" ] && break; sleep 2; done
+    log "app pid: $(app_pid || echo none)"
+  }
+  launch_app
+  log "show-full-ui (returns immediately; supervisor keeps compositor alive)"
+  waydroid show-full-ui >>"$LOG" 2>&1; log "show-full-ui rc=$?"
+  report
+  # Persistent supervisor: stay alive while compositor window exists.
+  # Restart app if it crashes (max 5), re-show UI after each restart.
+  RESTARTS=0; DEAD_CHECKS=0
+  while :; do
+    sleep 10
+    if [ -n "${COMPOSITOR_PID:-}" ] && ! kill -0 "$COMPOSITOR_PID" 2>/dev/null; then
+      log "compositor window closed by user - exiting supervisor"
+      break
+    fi
+    if ! session_running; then
+      DEAD_CHECKS=$((DEAD_CHECKS+1))
+      log "session not RUNNING (check $DEAD_CHECKS)"
+      if [ "$DEAD_CHECKS" -ge 3 ]; then
+        log "FAIL session stopped for good"; report; return 1
+      fi
+      nohup waydroid session start >>"$LOG" 2>&1 &
+      continue
+    fi
+    DEAD_CHECKS=0
+    if [ -n "$PKG" ] && [ -z "$(app_pid)" ]; then
+      RESTARTS=$((RESTARTS+1))
+      log "app $PKG not running - crash restart $RESTARTS/5"
+      if [ "$RESTARTS" -gt 5 ]; then
+        log "FAIL app keeps crashing"; report; return 1
+      fi
+      launch_app
+      waydroid show-full-ui >>"$LOG" 2>&1 || true
+      report
+    fi
+  done
+  log "Android window closed cleanly"
+  return 0
 }
-if [ "${1:-}" = "--inner" ]; then shift; inner "$@"; exit $?; fi
+
+if [ "${1:-}" = "--supervise" ]; then shift; supervise "$@"; exit $?; fi
 # One Android window at a time
 exec 9>"$HOME/.cache/android-waydroid.lock"
 if ! flock -n 9; then
-  echo "Android already opening/running, ignoring duplicate click $(date)" >>"$LOG"
-  zenity --info --title="Android Apps" --text="Android is already opening - give it a minute, Babe." 2>/dev/null || true
+  log "Android already running, ignoring duplicate click"
+  zenity --info --title="Android Apps" --text="Android is already open - check the taskbar, Babe." 2>/dev/null || true
   exit 0
 fi
 trap restore_wallpaper EXIT
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-# Already on Wayland? Run directly.
+mkdir -p "$XDG_RUNTIME_DIR"
+# Already on Wayland? Supervise directly.
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
-  inner "$@"; exit $?
+  supervise "$@"; exit $?
 fi
-# Cage FIRST: fullscreen single-app compositor, pixman software rendering
-# (nested GL on Intel/X11 gave the blank grey Weston window in 1.1.3)
-if command -v cage >/dev/null; then
-  echo "=== nested cage fullscreen pixman $(date) ===" >>"$LOG"
-  WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
-  LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=wayland \
-    cage -d -- /usr/local/bin/evadn-android-run --inner "$@" >>"$LOG" 2>&1
-  RC=$?
-  echo "cage exited rc=$RC" >>"$LOG"
-  [ "$RC" = "0" ] && exit 0
-  echo "cage failed, trying weston fallback" >>"$LOG"
-fi
-# Weston fallback: software GL, no panel/lock, black background, fullscreen
+# Persistent Weston window in background (software GL, fullscreen,
+# no panel/lock). Supervisor loop keeps it alive; closing the Weston
+# window is how Josh exits Android.
 if command -v weston >/dev/null; then
   mkdir -p "$HOME/.config"
   cat > "$HOME/.config/weston.ini" <<'WESTON_INI'
@@ -20114,21 +20167,31 @@ animation=none
 WESTON_INI
   SOCK="anonymous-wayland-$$"
   rm -f "$XDG_RUNTIME_DIR/$SOCK" "$XDG_RUNTIME_DIR/$SOCK.lock"
-  echo "=== nested weston software-GL $SOCK $(date) ===" >>"$LOG"
+  log "=== nested weston persistent software-GL $SOCK ==="
   LIBGL_ALWAYS_SOFTWARE=1 weston --backend=x11-backend.so --socket="$SOCK" \
     --fullscreen --idle-time=0 --config="$HOME/.config/weston.ini" >>"$LOG" 2>&1 &
-  WPID=$!
+  COMPOSITOR_PID=$!
+  export COMPOSITOR_PID
   for i in $(seq 1 25); do [ -S "$XDG_RUNTIME_DIR/$SOCK" ] && break; sleep 0.4; done
   if [ -S "$XDG_RUNTIME_DIR/$SOCK" ]; then
-    WAYLAND_DISPLAY="$SOCK" XDG_SESSION_TYPE=wayland inner "$@"; RC=$?
-    kill "$WPID" 2>/dev/null || true
+    WAYLAND_DISPLAY="$SOCK" XDG_SESSION_TYPE=wayland supervise "$@"; RC=$?
+    kill "$COMPOSITOR_PID" 2>/dev/null || true
     exit $RC
   fi
-  echo "weston socket never appeared" >>"$LOG"
-  kill "$WPID" 2>/dev/null || true
+  log "weston socket never appeared"
+  kill "$COMPOSITOR_PID" 2>/dev/null || true
 fi
-echo "FAIL no cage/weston installed - run Update ANONYMOUS" >>"$LOG"
-zenity --error --width=520 --title="Android Apps" --text="Android needs its Wayland window helper (cage/weston), which is missing.\n\nRun Update ANONYMOUS, then try again." 2>/dev/null || true
+# Cage fallback: supervisor runs INSIDE cage and never returns while
+# Android is up, so cage stays alive (1.1.3 bug was it returning).
+if command -v cage >/dev/null; then
+  log "=== nested cage fallback, supervisor inside ==="
+  WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
+  LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=wayland \
+    cage -d -- /usr/local/bin/evadn-android-run --supervise "$@" >>"$LOG" 2>&1
+  exit $?
+fi
+log "FAIL no weston/cage installed - run Update ANONYMOUS"
+zenity --error --width=520 --title="Android Apps" --text="Android needs its Wayland window helper (weston/cage), which is missing.\n\nRun Update ANONYMOUS, then try again." 2>/dev/null || true
 exit 1
 WAYLAND_EOF
 sudo chmod 755 /usr/local/bin/evadn-android-run
@@ -20171,7 +20234,7 @@ Download and set it up now?" || exit 0
   xfce4-terminal --title="Setting up Android Apps" -e "bash -c 'sudo waydroid init || sudo waydroid init; echo; echo Setup finished. Press Enter.; read -r'"
   exit 0
 fi
-# 1.1.3: nested Wayland (XFCE is X11, Waydroid session needs Wayland)
+# 1.1.4: nested Wayland (XFCE is X11, Waydroid session needs Wayland)
 exec evadn-android-run app "$APK"
 ANDROID_EOF
 sudo chmod 755 /usr/local/bin/evadn-android-app
@@ -20430,7 +20493,7 @@ if [ ! -f /var/lib/waydroid/images/system.img ]; then
 fi
 echo "waydroid status before:"; waydroid status 2>&1 | head -10
 zenity --info --width=460 --title="SKY EVADER" --text="Starting Android (nested Wayland window) and opening SKY EVADER..." --timeout=5 2>/dev/null || true
-# 1.1.3: session/install/launch/show-full-ui inside nested Weston/cage
+# 1.1.4: session/install/launch/show-full-ui inside nested Weston/cage
 evadn-android-run sky "$APK" "$PKG" || fail "Android/SKY EVADER did not start. Log: ~/.cache/android-waydroid.log - auto-sent to Sammy."
 echo "waydroid status after:"; waydroid status 2>&1 | head -10
 echo "SKY EVADER launch OK $(date)"
@@ -20448,7 +20511,7 @@ Terminal=false
 Categories=AudioVideo;Video;
 EOF
 chmod 755 "$HOME/Desktop/SKY EVADER.desktop"
-echo "  SKY EVADER desktop icon ready (1.1.3 nested-Wayland launcher: waits, verifies, logs)."
+echo "  SKY EVADER desktop icon ready (1.1.4 nested-Wayland launcher: waits, verifies, logs)."
 
 
 echo "[17/17] Auto-send update result to Sammy (Josh approved)..."
@@ -20519,7 +20582,7 @@ def main():
         "waydroid_status": redact(sh("waydroid status 2>&1 | head -5")),
         "sky_apk_bytes": os.path.getsize(os.path.join(HOME,"Downloads/SkyEvader-3.3.0-test.apk")) if os.path.exists(os.path.join(HOME,"Downloads/SkyEvader-3.3.0-test.apk")) else 0,
         "sky_installed": "app.liverail.tv.test" in sh("waydroid app list 2>/dev/null"),
-        "android_log_tail": redact(sh("tail -40 ~/.cache/android-waydroid.log 2>/dev/null"))[-4000:],
+        "android_log_tail": redact(sh("tail -80 ~/.cache/android-waydroid.log 2>/dev/null"))[-4000:],
         "pet_count": sh("pgrep -fc '^python3 /usr/local/bin/evadn-sammy-pet'"),
         "wallpaper": sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image | head -1 | xargs -I{} xfconf-query -c xfce4-desktop -p {} 2>/dev/null"),
         "sky_log_tail": redact(sh("tail -30 ~/.cache/sky-evader.log 2>/dev/null"))[-3000:],
@@ -20534,7 +20597,7 @@ def main():
         "log_tail": tail[-10000:],
     }
     req = urllib.request.Request(ENDPOINT, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.3"}, method="POST")
+                                 headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Insights/1.1.4"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             print("Update result sent to Sammy:", r.read().decode()[:120])
@@ -20550,7 +20613,7 @@ sudo chmod 755 /usr/local/bin/evadn-insights-send
 echo "  evadn-insights-send installed."
 
 # Fresh diagnostics report ready on Desktop for Josh to send if needed
-# 1.1.3: restore ANONYMOUS wallpaper (nested Wayland/blue default) + one Sammy
+# 1.1.4: restore ANONYMOUS wallpaper (nested Wayland/blue default) + one Sammy
 if [ -n "${DISPLAY:-}" ] && command -v xfconf-query >/dev/null 2>&1; then
   for prop in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
     xfconf-query -c xfce4-desktop -p "$prop" -s "$WALL" 2>/dev/null || true
