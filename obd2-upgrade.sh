@@ -1,18 +1,19 @@
 #!/bin/bash
-# ANONYMOUS OBD2 1.4.6 - Dyno keys root-cause fix.
-# Josh 2026-12-29: Dyno arrows dead on 1.4.5 (Key: -, Focus: ?),
-# every other section fine. Cause: Dyno's own connect() method
-# shadowed Gtk.Widget.connect, so its key/focus/map/destroy
-# handlers were never registered - each self.connect(...) ran
-# the dongle search instead. Renamed to connect_dongle, plus
-# seat keyboard grab + focus polling. Carries all of 1.4.5
-# (panel yields focus, Bluetooth power-on, Terminal, jiggle).
+# ANONYMOUS OBD2 1.4.7 - Bluetooth Pair + stale POWERHOUSE fix.
+# Josh 2026-12-29 Tiida: POWERHOUSE title still 1.3.7 (evadn-obd2 was
+# missing from upgrade payloads since 1.3.7), AUTO-DETECT wasted time
+# on tcp Wi-Fi default, Bluetooth Pair saw no dongle. 1.4.7 ships
+# POWERHOUSE again (evadn-obd2 + anonymous-obd2-powerhouse), kills
+# stale copies, classic BR/EDR scan logging every device, ranked
+# candidates incl unnamed, pair/PIN/rfcomm/ATZ probe, remembered MAC.
+# App.connect renamed connect_dongle (Gtk shadow, phantom tcp connect).
+# Carries 1.4.6 Dyno keys, panel yields, BT power-on, Terminal, jiggle.
 # Diagnostics only - no flashing/tuning/keys/odometer.
-VERSION="ANONYMOUS OBD2 1.4.6 32-bit"
+VERSION="ANONYMOUS OBD2 1.4.7 32-bit"
 HOME_DIR="${HOME:-/home/josh}"
 BIN="$HOME_DIR/.local/bin"
 CFG="$HOME_DIR/.config/anonymous-obd2"
-BACKUP="$CFG/backup-1.4.6"
+BACKUP="$CFG/backup-1.4.7"
 LOCK="$CFG/upgrading"
 mkdir -p "$BIN" "$CFG" "$BACKUP"
 if [ -e "$LOCK" ]; then
@@ -43,8 +44,8 @@ install_payload() {
     *)
       python3 -m py_compile "$tmp" 2>/dev/null || { echo "FAIL syntax: $name"; FAIL=1; return; } ;;
   esac
-  if ! grep -q "1.4.6" "$tmp"; then
-    echo "FAIL marker: $name does not name 1.4.6"; FAIL=1; return
+  if ! grep -q "1.4.7" "$tmp"; then
+    echo "FAIL marker: $name does not name 1.4.7"; FAIL=1; return
   fi
   for dir in "$BIN" "$HOME_DIR/bin" /usr/local/bin /usr/bin; do
     dest="$dir/$name"
@@ -68,8 +69,8 @@ install_payload() {
 
 install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 desktop panel 1.4.6
-# 1.4.6 Dyno keys: this panel is a fullscreen-size window and
+# ANONYMOUS OBD2 desktop panel 1.4.7
+# 1.4.7 Dyno keys: this panel is a fullscreen-size window and
 # used to stay mapped holding keyboard focus when it launched
 # Dyno, so arrows went to the panel behind Dyno and Dyno saw
 # nothing (menu keys worked, Dyno keys dead). Now launching
@@ -77,7 +78,7 @@ install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
 # while the app is open, and watched apps (Dyno/Track/Portal/
 # Bluetooth Check) bring the panel back when they close.
 # Super / DESKTOP tile raises it any time.
-# 1.4.6 jiggle fix: selected border was 4px vs 2px unselected,
+# 1.4.7 jiggle fix: selected border was 4px vs 2px unselected,
 # so moving the highlight resized buttons and shifted the menu.
 # Border is now 4px in both states (only colour changes),
 # buttons no longer expand, hint line is fixed-size.
@@ -190,7 +191,7 @@ def kill_rival_desktops():
 
 class Panel(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.6")
+        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.7")
         kill_rival_desktops()
         self.set_decorated(False)
         self.set_skip_taskbar_hint(True)
@@ -523,7 +524,7 @@ PAYLOAD_ANONYMOUS_OBD2_DESKTOP
 
 install_payload anonymous-obd2-scanner <<'PAYLOAD_ANONYMOUS_OBD2_SCANNER'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 scanner home screen 1.4.6 (jiggle fix:
+# ANONYMOUS OBD2 scanner home screen 1.4.7 (jiggle fix:
 # tile border 6px in both states, was 3px/8px; clock/status
 # fixed height so text changes cannot shift the grid) - auto-opened on boot
 # and kept alive by anonymous-obd2-boot (Josh 2026-12-29 01:41:
@@ -581,7 +582,7 @@ KEY_ALIASES = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up",
 
 class Scanner(Gtk.Window):
     def __init__(s):
-        super().__init__(title="ANONYMOUS OBD2 1.4.6")
+        super().__init__(title="ANONYMOUS OBD2 1.4.7")
         s.nav = Nav(len(TILES)); s.launched = False; s.iconified = False
         s.set_decorated(False); s.fullscreen(); s.set_keep_above(True)
         s.set_can_focus(True)
@@ -599,7 +600,7 @@ class Scanner(Gtk.Window):
         box = Gtk.Box(orientation=1, spacing=10); box.set_border_width(24); s.add(box)
         t = Gtk.Label(label="ANONYMOUS OBD2"); t.get_style_context().add_class("title")
         box.pack_start(t, False, False, 0)
-        sub = Gtk.Label(label="1.4.6  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
+        sub = Gtk.Label(label="1.4.7  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
         sub.get_style_context().add_class("sub"); box.pack_start(sub, False, False, 0)
         s.clock = Gtk.Label(); s.clock.get_style_context().add_class("clock")
         s.clock.set_size_request(-1, 30)
@@ -726,10 +727,3254 @@ if __name__ == "__main__":
     Scanner(); Gtk.main()
 PAYLOAD_ANONYMOUS_OBD2_SCANNER
 
+install_payload evadn-obd2 <<'PAYLOAD_EVADN_OBD2'
+#!/usr/bin/env python3
+# ANONYMOUS OBD2 POWERHOUSE 1.4.7 - legal diagnostics only.
+# 1.4.7: POWERHOUSE is back in the upgrade payloads (it was missing
+# since 1.3.7, so Josh's Vaio kept launching the stale 1.3.7 copy).
+# App.connect() renamed connect_dongle - it shadowed Gtk.Widget.connect,
+# so s.connect("key-press-event",...) ran a dongle connect (the phantom
+# tcp://192.168.0.10 attempt) instead of registering the key handler.
+# Bluetooth Pair: classic BR/EDR discovery rounds, every device logged
+# (unnamed included), candidates ranked, pair/trust/rfcomm + ATZ probe
+# per candidate, remembered MAC tried first. AUTO-DETECT: remembered/USB/
+# Bluetooth before Wi-Fi, plain log of what was tried.
+# 1.3.7 ESCAPE FIX: big red MAIN MENU button top-left (always visible),
+# Esc/Backspace/Ctrl+Q caught by a key snooper even if focus is lost in a
+# dropdown/entry, back_to_main always lands on the tile main menu (signals
+# the running scanner + relaunches it, hard-exit fallback so it can never
+# sit stuck on POWERHOUSE). Josh photo 2026-12-28 23:54 showed an old
+# 1.1.4 POWERHOUSE with no MAIN MENU at all - upgrade replaces every copy.
+# 1.3.3 DYNO RUN: virtual dyno power/torque vs RPM (estimate from speed
+# change + mass, aero/rolling included), 0-60/0-100/80-120 timers,
+# quarter-mile time + trap speed, MAF power cross-check, save run
+# CSV+report. VY SS / TIIDA mass presets. Passenger operates it.
+# 1.2.8 ADVANCED: live graphs (min/max/avg, CSV record), supported-PID
+# discovery, decoded freeze frame, readiness monitors (0101/0141),
+# Mode 06 on-board test results, Mode 05 O2 tests, expanded PID set.
+# 1.2.6: vehicle make/model TYPING fix - letters are handled by the picker
+# itself and inserted into the MAKE/MODEL box even if Gtk focus is lost to
+# a window behind; picker is modal, reclaims focus, App forwards keys to it
+# while open, and a status line shows what you typed. No keys/immobiliser/
+# tuning/odometer.
+# 1.2.0: arrows FIXED - manual red/yellow selection highlight on every screen
+# (not Gtk :focus alone, which was invisible on the Vaio), keypad arrows too,
+# dedupe cleared each idle so repeat arrow presses are never swallowed.
+# Auto-detect: USB serial (CH340/CP210x/FTDI/PL2303/CDC-ACM), Bluetooth classic SPP (rfcomm),
+# Bluetooth LE (bleak if present), Wi-Fi ELM327 (TCP 35000). No keys/immobiliser/tuning/odometer.
+import os,sys,glob,time,threading,socket,subprocess,re,json,csv,collections
+try:
+    import termios,tty
+except Exception:
+    termios=None
+import gi; gi.require_version('Gtk','3.0')
+from gi.repository import Gtk,GLib,Gdk
+
+PIDS={0x04:("Engine load %",lambda a,b:a*100/255),0x05:("Coolant C",lambda a,b:a-40),
+0x06:("STFT B1 %",lambda a,b:(a-128)*100/128),0x07:("LTFT B1 %",lambda a,b:(a-128)*100/128),
+0x0B:("MAP kPa",lambda a,b:a),0x0C:("RPM",lambda a,b:(a*256+b)/4),0x0D:("Speed km/h",lambda a,b:a),
+0x0E:("Timing adv",lambda a,b:a/2-64),0x0F:("Intake C",lambda a,b:a-40),0x10:("MAF g/s",lambda a,b:(a*256+b)/100),
+0x11:("Throttle %",lambda a,b:a*100/255),0x1F:("Run time s",lambda a,b:a*256+b),
+0x2F:("Fuel %",lambda a,b:a*100/255),0x33:("Baro kPa",lambda a,b:a),0x42:("Module V",lambda a,b:(a*256+b)/1000),
+0x46:("Ambient C",lambda a,b:a-40),0x5C:("Oil temp C",lambda a,b:a-40),
+0x0A:("Fuel press kPa",lambda a,b:a*3),0x14:("O2 B1S1 V",lambda a,b:a/200),
+0x15:("O2 B1S2 V",lambda a,b:a/200),0x16:("O2 B2S1 V",lambda a,b:a/200),
+0x17:("O2 B2S2 V",lambda a,b:a/200),0x18:("O2 B3S1 V",lambda a,b:a/200),
+0x19:("O2 B3S2 V",lambda a,b:a/200),0x1A:("O2 B4S1 V",lambda a,b:a/200),
+0x1B:("O2 B4S2 V",lambda a,b:a/200),0x21:("Dist with MIL km",lambda a,b:a*256+b),
+0x22:("Fuel rail kPa",lambda a,b:((a*256)+b)*0.079),0x23:("Fuel rail direct kPa",lambda a,b:((a*256)+b)*10),
+0x24:("O2 wide B1S1 lambda",lambda a,b:((a*256)+b)*2/65535),
+0x2C:("EGR commanded %",lambda a,b:a*100/255),0x2D:("EGR error %",lambda a,b:(a-128)*100/128),
+0x2E:("EVAP purge %",lambda a,b:a*100/255),0x30:("Warm-ups cleared",lambda a,b:a),
+0x31:("Dist since clear km",lambda a,b:a*256+b),0x32:("EVAP press Pa",lambda a,b:((a*256)+b)/4),
+0x3C:("Cat temp B1S1 C",lambda a,b:((a*256)+b)/10-40),0x3D:("Cat temp B2S1 C",lambda a,b:((a*256)+b)/10-40),
+0x3E:("Cat temp B1S2 C",lambda a,b:((a*256)+b)/10-40),0x3F:("Cat temp B2S2 C",lambda a,b:((a*256)+b)/10-40),
+0x44:("Commanded lambda",lambda a,b:((a*256)+b)*2/65535),0x45:("Relative throttle %",lambda a,b:a*100/255),
+0x47:("Throttle B %",lambda a,b:a*100/255),0x48:("Throttle C %",lambda a,b:a*100/255),
+0x49:("Accel pedal D %",lambda a,b:a*100/255),0x4A:("Accel pedal E %",lambda a,b:a*100/255),
+0x4B:("Accel pedal F %",lambda a,b:a*100/255),0x4C:("Commanded throttle %",lambda a,b:a*100/255),
+0x4D:("Time with MIL min",lambda a,b:a*256+b),0x4E:("Time since clear min",lambda a,b:a*256+b),
+0x5A:("Relative accel %",lambda a,b:a*100/255),0x5E:("Fuel rate L/h",lambda a,b:((a*256)+b)/20)}
+DTC={"P0100":"MAF circuit","P0101":"MAF range","P0113":"IAT high","P0118":"ECT high","P0128":"Thermostat",
+"P0133":"O2 slow B1","P0171":"System lean B1","P0172":"System rich B1","P0300":"Random misfire",
+"P0325":"Knock sensor","P0335":"Crank sensor","P0340":"Cam sensor","P0401":"EGR flow","P0420":"Catalyst eff B1",
+"P0442":"EVAP small leak","P0455":"EVAP large leak","P0500":"Speed sensor","P0562":"System voltage low",
+"P0700":"Trans control","U0100":"Lost comms ECM","U0101":"Lost comms TCM","U0121":"Lost comms ABS",
+"C0035":"ABS wheel LF","B0028":"Airbag circuit"}
+PROTOS=["0 Auto","1 J1850 PWM","2 J1850 VPW","3 ISO 9141-2","4 KWP 5-baud","5 KWP fast",
+"6 CAN 11/500","7 CAN 29/500","8 CAN 11/250","9 CAN 29/250","A SAE J1939"]
+BAUDS=[38400,9600,115200,57600,19200,230400]
+WIFI=[("192.168.0.10",35000),("192.168.1.10",35000),("192.168.0.1",35000),
+("10.0.0.10",35000),("192.168.1.1",35000),("192.168.4.1",35000)]
+
+# ---------- advanced diagnostics: pure parsers (unit-tested) ----------
+def hex_bytes(r):
+    return [int(x,16) for x in re.findall(r"[0-9A-F]{2}",(r or "").upper())]
+def pid_bytes(r,mode,pid):
+    """Data bytes after <mode+0x40> <pid> in an ELM reply, or None."""
+    hx=hex_bytes(r)
+    for i in range(len(hx)-1):
+        if hx[i]==mode+0x40 and hx[i+1]==pid:
+            d=hx[i+2:]
+            if mode==2 and d: d=d[1:]  # freeze frame number byte
+            return d
+    return None
+def pid_value(r,pid,mode=1):
+    d=pid_bytes(r,mode,pid)
+    if not d or pid not in PIDS: return None
+    a=d[0]; b=d[1] if len(d)>1 else 0
+    try: return PIDS[pid][1](a,b)
+    except Exception: return None
+def supported_from(r,base):
+    """0100/0120/... bitmask -> set of supported PIDs."""
+    d=pid_bytes(r,1,base); out=set()
+    if not d or len(d)<4: return out
+    for i in range(32):
+        if d[i//8]>>(7-(i%8))&1: out.add(base+i+1)
+    return out
+SPARK_MON=["Catalyst","Heated catalyst","EVAP system","Secondary air","A/C refrigerant","O2 sensor","O2 sensor heater","EGR system"]
+COMP_MON=["NMHC catalyst","NOx/SCR monitor","Boost pressure","Reserved","Reserved","Exhaust gas sensor","PM filter","EGR/VVT system"]
+def decode_readiness(r,pid=0x01):
+    d=pid_bytes(r,1,pid)
+    if not d or len(d)<4: return None
+    a,b,c,dd=d[:4]; lines=[]
+    if pid==0x01:
+        lines.append("MIL (check engine light): %s   Stored DTC count: %d"%("ON" if a&0x80 else "OFF",a&0x7F))
+    else:
+        lines.append("Monitor status THIS drive cycle:")
+    comp=bool(b&0x08)
+    lines.append("Ignition type: %s"%("Compression (diesel)" if comp else "Spark (petrol)"))
+    for i,name in enumerate(("Misfire","Fuel system","Components")):
+        if b>>i&1:
+            lines.append("  %-22s %s"%(name,"NOT COMPLETE" if b>>(i+4)&1 else "COMPLETE"))
+    names=COMP_MON if comp else SPARK_MON
+    for i,name in enumerate(names):
+        if c>>i&1:
+            lines.append("  %-22s %s"%(name,"NOT COMPLETE" if dd>>i&1 else "COMPLETE"))
+    if len(lines)<=2: lines.append("  (no monitors reported supported)")
+    return lines
+MID_NAMES={0x01:"O2 B1S1",0x02:"O2 B1S2",0x03:"O2 B1S3",0x04:"O2 B1S4",0x05:"O2 B2S1",0x06:"O2 B2S2",
+0x07:"O2 B2S3",0x08:"O2 B2S4",0x21:"Catalyst B1",0x22:"Catalyst B2",0x23:"Catalyst B3",0x24:"Catalyst B4",
+0x31:"EGR B1",0x32:"EGR B2",0x35:"VVT B1",0x36:"VVT B2",0x39:"MDH B1",0x3A:"MDH B2",
+0x3B:"MDH B3",0x3C:"MDH B4",0x41:"EVAP cap off",0x42:"EVAP leak 0.090in",0x43:"EVAP leak 0.040in",
+0x44:"EVAP leak 0.020in",0x45:"EVAP purge flow",0x71:"Secondary air 1",0x72:"Secondary air 2",
+0x81:"Fuel system B1",0x82:"Fuel system B2",0x83:"Fuel system B3",0x84:"Fuel system B4",
+0xA1:"Misfire general",0xA2:"Misfire cyl1",0xA3:"Misfire cyl2",0xA4:"Misfire cyl3",0xA5:"Misfire cyl4",
+0xA6:"Misfire cyl5",0xA7:"Misfire cyl6",0xA8:"Misfire cyl7",0xA9:"Misfire cyl8",0xAA:"Misfire cyl9",
+0xAB:"Misfire cyl10",0xAC:"Misfire cyl11",0xAD:"Misfire cyl12"}
+def parse_mode06(r):
+    """Mode 06 records. CAN: 46 MID TID UASID val16 min16 max16.
+    Pre-CAN: 46 MID TID val8 min8 max8. Returns list of dicts."""
+    hx=hex_bytes(r); out=[]; i=0
+    while i<len(hx):
+        if hx[i]!=0x46: i+=1; continue
+        rest=hx[i+1:]
+        # CAN record needs 9 bytes after 46; prefer it when the following
+        # bytes line up (next record/end) or plenty of data remains.
+        if len(rest)>=9 and (len(rest)==9 or (len(rest)>9 and rest[9]==0x46) or len(rest)>=18):
+            mid,tid,uas=rest[0],rest[1],rest[2]
+            val=(rest[3]<<8)|rest[4]; mn=(rest[5]<<8)|rest[6]; mx=(rest[7]<<8)|rest[8]
+            out.append({"mid":mid,"tid":tid,"uas":uas,"value":val,"min":mn,"max":mx,"can":True})
+            i+=10
+        elif len(rest)>=5:
+            mid,tid=rest[0],rest[1]
+            out.append({"mid":mid,"tid":tid,"uas":None,"value":rest[2],"min":rest[3],"max":rest[4],"can":False})
+            i+=6
+        else: break
+    return out
+def mode06_line(rec):
+    name=MID_NAMES.get(rec["mid"],"Monitor %02X"%rec["mid"])
+    ok=rec["min"]<=rec["value"]<=rec["max"]
+    return "%s (MID %02X TID %02X): value %s, limits %s..%s  -> %s"%(
+        name,rec["mid"],rec["tid"],rec["value"],rec["min"],rec["max"],"PASS" if ok else "FAIL / out of limits")
+def freeze_dtc(r):
+    d=pid_bytes(r,2,0x02)
+    if not d or len(d)<2 or (d[0]==0 and d[1]==0): return None
+    return "%s%d%X%02X"%("PCBU"[(d[0]>>6)&3],(d[0]>>4)&3,d[0]&0xF,d[1])
+def stats(vals):
+    if not vals: return (0,0,0)
+    return (min(vals),max(vals),sum(vals)/len(vals))
+
+# ---------- dyno run tools: pure maths (unit-tested) ----------
+# Virtual dyno from road speed: wheel power = rate of change of kinetic
+# energy + aero drag + rolling resistance. It is an ESTIMATE (mass, wind,
+# slope, speed-PID rate and integer km/h all move it), not a certified
+# chassis dyno. Engine figure assumes drivetrain loss. Diagnostics only.
+DYNO_PRESETS=[("VY SS",1650),("TIIDA",1160),("CUSTOM",1400)]
+def kmh_ms(v): return v/3.6
+def wheel_power_kw(mass_kg,v1_kmh,v2_kmh,dt,cda=0.65,crr=0.012,rho=1.225):
+    """Wheel power (kW) accelerating mass from v1 to v2 km/h over dt s."""
+    if dt<=0 or mass_kg<=0: return 0.0
+    v1,v2=kmh_ms(v1_kmh),kmh_ms(v2_kmh); vavg=(v1+v2)/2.0
+    ke=0.5*mass_kg*(v2*v2-v1*v1)/dt
+    aero=0.5*rho*cda*vavg**3
+    roll=crr*mass_kg*9.81*vavg
+    return (ke+aero+roll)/1000.0
+def engine_power_kw(wheel_kw,loss=0.15):
+    return wheel_kw/(1.0-loss) if wheel_kw>0 else 0.0
+def torque_nm(power_kw,rpm):
+    if not rpm or rpm<200 or power_kw<=0: return 0.0
+    return power_kw*9549.3/rpm
+def maf_power_kw(maf_g_s):
+    """Rough petrol engine power from airflow: ~0.84 kW per g/s MAF."""
+    if not maf_g_s or maf_g_s<=0: return 0.0
+    return maf_g_s*0.84
+def crossing_time(samples,target_kmh):
+    """Interpolated time (s, relative to first sample) speed first reaches
+    target. samples: list of dicts with t (s) and speed (km/h)."""
+    if not samples: return None
+    t0=samples[0]["t"]
+    if samples[0]["speed"]>=target_kmh: return 0.0
+    for a,b in zip(samples,samples[1:]):
+        if a["speed"]<target_kmh<=b["speed"]:
+            span=b["speed"]-a["speed"]
+            frac=(target_kmh-a["speed"])/span if span else 0.0
+            return (a["t"]+frac*(b["t"]-a["t"]))-t0
+    return None
+def split_time(samples,lo_kmh,hi_kmh):
+    a=crossing_time(samples,lo_kmh); b=crossing_time(samples,hi_kmh)
+    if a is None or b is None or b<a: return None
+    return b-a
+def launch_time(samples,target_kmh):
+    """0-target time measured from when the car actually starts moving
+    (speed first exceeds 3 km/h), so reaction/arm delay does not count."""
+    if not samples: return None
+    start=None
+    for i,s in enumerate(samples):
+        if s["speed"]>3:
+            # interpolate back to 0 between previous sample and this one
+            if i==0: start=s["t"]
+            else:
+                p=samples[i-1]; span=s["speed"]-p["speed"]
+                frac=(0-p["speed"])/span if span else 0.0
+                start=p["t"]+max(0.0,min(1.0,frac))*(s["t"]-p["t"])
+            break
+    if start is None: return None
+    end=crossing_time(samples,target_kmh)
+    if end is None: return None
+    return (samples[0]["t"]+end)-start
+def distance_m(samples):
+    d=0.0
+    for a,b in zip(samples,samples[1:]):
+        d+=(kmh_ms(a["speed"])+kmh_ms(b["speed"]))/2.0*max(0.0,b["t"]-a["t"])
+    return d
+def time_to_distance(samples,target_m):
+    """Seconds from first movement to cover target_m, plus trap speed."""
+    if not samples: return (None,None)
+    # find movement start like launch_time
+    start=None; si=0
+    for i,s in enumerate(samples):
+        if s["speed"]>3: start=s["t"]; si=i; break
+    if start is None: return (None,None)
+    d=0.0
+    for a,b in zip(samples[si:],samples[si+1:]):
+        seg=(kmh_ms(a["speed"])+kmh_ms(b["speed"]))/2.0*max(0.0,b["t"]-a["t"])
+        if d+seg>=target_m:
+            frac=(target_m-d)/seg if seg else 0.0
+            t=a["t"]+frac*(b["t"]-a["t"])
+            trap=a["speed"]+frac*(b["speed"]-a["speed"])
+            return (t-start,trap)
+        d+=seg
+    return (None,None)
+def dyno_curve(samples,bin_rpm=250):
+    """Max wheel kW / engine Nm per RPM bin (full-throttle samples only)
+    -> sorted [(rpm,kw_wheel,nm_engine), ...] classic dyno curve."""
+    bins={}
+    for s in samples:
+        rpm=s.get("rpm") or 0; kw=s.get("kw") or 0
+        thr=s.get("throttle")
+        if rpm<1000 or kw<=0: continue
+        if thr is not None and thr<70: continue
+        key=int(rpm//bin_rpm)*bin_rpm+bin_rpm//2
+        nm=s.get("nm") or 0
+        if key not in bins or kw>bins[key][0]: bins[key]=(kw,max(nm,bins.get(key,(0,0))[1]))
+        elif nm>bins[key][1]: bins[key]=(bins[key][0],nm)
+    return [(r,bins[r][0],bins[r][1]) for r in sorted(bins)]
+def dyno_summary(samples,mass_kg):
+    """Peak power/torque + timers from recorded samples."""
+    out={"mass":mass_kg,"samples":len(samples),
+         "t_0_60":launch_time(samples,60),"t_0_100":launch_time(samples,100),
+         "t_80_120":split_time(samples,80,120),
+         "distance":distance_m(samples),
+         "peak_kw_wheel":0.0,"peak_kw_engine":0.0,"peak_rpm":0,
+         "peak_nm":0.0,"peak_nm_rpm":0,"peak_maf_kw":0.0,"top_speed":0.0}
+    q,trap=time_to_distance(samples,402.336)  # quarter mile
+    out["t_quarter"]=q; out["trap_kmh"]=trap
+    for s in samples:
+        out["top_speed"]=max(out["top_speed"],s.get("speed") or 0)
+        thr=s.get("throttle")
+        if thr is not None and thr<70: continue
+        kw=s.get("kw") or 0
+        if kw>out["peak_kw_wheel"]:
+            out["peak_kw_wheel"]=kw; out["peak_rpm"]=s.get("rpm") or 0
+        nm=s.get("nm") or 0
+        if nm>out["peak_nm"]:
+            out["peak_nm"]=nm; out["peak_nm_rpm"]=s.get("rpm") or 0
+        out["peak_maf_kw"]=max(out["peak_maf_kw"],maf_power_kw(s.get("maf")))
+    out["peak_kw_engine"]=engine_power_kw(out["peak_kw_wheel"])
+    return out
+def fmt_t(v):
+    return "%.2f s"%v if v is not None else "--"
+
+class DynoWindow(Gtk.Window):
+    """DYNO RUN + 0-100 / quarter-mile timer. Polls RPM/speed/throttle/MAF
+    fast (live table paused), virtual-dyno power/torque from speed change.
+    Passenger operates it - driver watches the road. Estimate only."""
+    def __init__(s,app,mode="dyno"):
+        super().__init__(title="ANONYMOUS OBD2 DYNO RUN")
+        s.app=app;s.mode=mode;s.closed=False;s.recording=False
+        s.samples=[];s.live_buf=[];s.preset_i=0;s.mass=DYNO_PRESETS[0][1]
+        s.cur={"rpm":0,"speed":0,"throttle":None,"maf":None,"kw":0.0,"nm":0.0}
+        s.load_cfg()
+        s.set_decorated(False);s.fullscreen();s.set_keep_above(True)
+        box=Gtk.Box(orientation=1,spacing=6);s.add(box)
+        title=Gtk.Label()
+        title.set_markup("<span size='26000' weight='bold' color='#ffd60a'>DYNO RUN  •  POWER / TORQUE  •  0-100  •  1/4 MILE</span>")
+        box.pack_start(title,False,False,4)
+        s.status=Gtk.Label(label="Passenger works the laptop, driver watches the road. Private road / track, obey the limit. Power is an estimate from speed + mass.")
+        s.status.set_line_wrap(True);box.pack_start(s.status,False,False,2)
+        grid=Gtk.Grid();grid.set_column_spacing(10);grid.set_row_spacing(4)
+        grid.set_column_homogeneous(True);box.pack_start(grid,False,False,2)
+        s.read={}
+        for i,(key,label) in enumerate([("speed","SPEED km/h"),("rpm","RPM"),
+                ("kw","POWER wheel"),("eng","ENGINE est"),("nm","TORQUE est"),("thr","THROTTLE")]):
+            cell=Gtk.Box(orientation=1,spacing=0)
+            cap=Gtk.Label();cap.set_markup("<span size='12000' color='#19c37d'>%s</span>"%label)
+            val=Gtk.Label();val.set_markup("<span size='32000' weight='bold'>--</span>")
+            cell.pack_start(cap,False,False,0);cell.pack_start(val,False,False,0)
+            grid.attach(cell,i,0,1,1);s.read[key]=val
+        s.timers=Gtk.Label(label="0-60 --   0-100 --   80-120 --   1/4 mile --   distance 0 m   peak --")
+        s.timers.set_line_wrap(True);box.pack_start(s.timers,False,False,2)
+        s.graph=Gtk.DrawingArea();s.graph.set_size_request(640,300)
+        s.graph.connect("draw",s.draw_curve);box.pack_start(s.graph,True,True,0)
+        s.nav=[]
+        rows=[[("ARM RUN",s.toggle_arm),("RESET",s.reset),("SAVE RUN",s.save_run),("CLOSE",s.close_win)],
+              [("PRESET",s.cycle_preset),("MASS -50",lambda *_:s.bump_mass(-50)),
+               ("MASS +50",lambda *_:s.bump_mass(50))]]
+        for ri,row in enumerate(rows):
+            hb=Gtk.Box(spacing=6);box.pack_start(hb,False,False,2)
+            for ci,(label,fn) in enumerate(row):
+                b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+                if label=="ARM RUN": s.arm_btn=b
+                if label=="PRESET": s.preset_btn=b
+                s.nav.append((b,ri,ci));hb.pack_start(b,True,True,0)
+        s.update_preset_label()
+        s.connect("key-press-event",s.key)
+        for i,(wd,r,c) in enumerate(s.nav):
+            wd.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        s.show_all();s.fullscreen();s.present();s.idx=0;s.select(0)
+        if mode=="timer":
+            s.set_status("0-100 TIMER: stop, tap ARM RUN, then launch. Timer starts when the car moves. Passenger only.")
+        else:
+            s.set_status("DYNO: tap ARM RUN, then a full-throttle pull in one gear (or launch for 0-100). STOP at the end, SAVE RUN keeps it.")
+        if not app.elm:
+            s.set_status("Not connected - CLOSE, connect the dongle first (AUTO-DETECT), then DYNO RUN. Mass/preset can still be set here.")
+        threading.Thread(target=s._poll,daemon=True).start()
+    # --- config / mass ---
+    def cfg_path(s):
+        return os.path.expanduser("~/.config/anonymous-obd2/dyno.json")
+    def load_cfg(s):
+        try:
+            d=json.load(open(s.cfg_path()))
+            s.mass=int(d.get("mass",s.mass));s.preset_i=int(d.get("preset",0))%len(DYNO_PRESETS)
+        except Exception: pass
+    def save_cfg(s):
+        try:
+            os.makedirs(os.path.dirname(s.cfg_path()),exist_ok=True)
+            json.dump({"mass":s.mass,"preset":s.preset_i},open(s.cfg_path(),"w"))
+        except Exception: pass
+    def update_preset_label(s):
+        s.preset_btn.set_label("PRESET: %s %d kg"%(DYNO_PRESETS[s.preset_i][0],s.mass))
+    def cycle_preset(s,*_):
+        s.preset_i=(s.preset_i+1)%len(DYNO_PRESETS)
+        s.mass=DYNO_PRESETS[s.preset_i][1];s.update_preset_label();s.save_cfg()
+        s.set_status("Mass %d kg (%s, car + driver + fuel). Heavier mass = higher power estimate."%(s.mass,DYNO_PRESETS[s.preset_i][0]))
+    def bump_mass(s,delta):
+        s.mass=max(600,min(3500,s.mass+delta));s.preset_i=2
+        s.update_preset_label();s.save_cfg()
+        s.set_status("Mass %d kg (car + driver + fuel)." % s.mass)
+    def set_status(s,m):
+        GLib.idle_add(lambda:(s.status.set_text(str(m)),False)[1])
+    # --- nav / keys ---
+    def select(s,i,focus=True):
+        s.idx=i%len(s.nav)
+        for j,(wd,r,c) in enumerate(s.nav):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+        if focus: s.nav[s.idx][0].grab_focus()
+    def key(s,w,e):
+        if getattr(s,"dyno",None) is not None:
+            return True  # dyno window owns keys while open
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        if k in (Gdk.KEY_BackSpace,Gdk.KEY_Escape): s.close_win();return True
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9): s.iconify();return True
+        if k in (Gdk.KEY_a,Gdk.KEY_A): s.toggle_arm();return True
+        if k in (Gdk.KEY_r,Gdk.KEY_R): s.reset();return True
+        if k in (Gdk.KEY_s,Gdk.KEY_S): s.save_run();return True
+        if k in (Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            foc=s.get_focus()
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc: s.idx=i;break
+            rows={}
+            for i,(wd,r,c) in enumerate(s.nav): rows.setdefault(r,[]).append(i)
+            for r in rows: rows[r].sort(key=lambda i:s.nav[i][2])
+            r,c=s.nav[s.idx][1],s.nav[s.idx][2];row=rows[r];pos=row.index(s.idx)
+            if k in (Gdk.KEY_Right,Gdk.KEY_Tab): nxt=row[(pos+1)%len(row)]
+            elif k in (Gdk.KEY_Left,Gdk.KEY_ISO_Left_Tab): nxt=row[(pos-1)%len(row)]
+            else:
+                other=rows[sorted(rows)[(sorted(rows).index(r)+(1 if k==Gdk.KEY_Down else -1))%len(rows)]]
+                nxt=min(other,key=lambda i:abs(s.nav[i][2]-c))
+            s.select(nxt);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            foc=s.get_focus()
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc: s.idx=i;break
+            s.nav[s.idx][0].emit("clicked");return True
+        return False
+    # --- run control ---
+    def toggle_arm(s,*_):
+        if not s.recording and not s.app.elm:
+            s.set_status("Connect the dongle first - CLOSE, AUTO-DETECT, Connect, then DYNO RUN.");return
+        s.recording=not s.recording
+        s.arm_btn.set_label("STOP RUN" if s.recording else "ARM RUN")
+        if s.recording:
+            s.samples=[];s.live_buf=[]
+            s.set_status("ARMED / RECORDING - launch for 0-100, or full-throttle pull in one gear for power. Tap STOP RUN at the end.")
+            s.app.log("Dyno run armed, mass %d kg."%s.mass)
+        else:
+            summ=dyno_summary(s.samples,s.mass)
+            s.set_status("STOPPED. Peak %.0f kW wheel / %.0f kW engine est, %.0f Nm, 0-100 %s, 1/4 mile %s. SAVE RUN keeps it."%(
+                summ["peak_kw_wheel"],summ["peak_kw_engine"],summ["peak_nm"],
+                fmt_t(summ["t_0_100"]),fmt_t(summ["t_quarter"])))
+            s.app.log("Dyno stopped: peak %.0f kW wheel (%.0f hp), %.0f Nm @ %.0f rpm, 0-100 %s, 80-120 %s, 1/4 mile %s @ %s km/h."%(
+                summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_nm"],summ["peak_nm_rpm"],
+                fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"]),fmt_t(summ["t_quarter"]),
+                ("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--"))
+            s.refresh()
+    def reset(s,*_):
+        s.samples=[];s.live_buf=[];s.refresh()
+        s.set_status("Reset. ARM RUN when ready.")
+    def save_run(s,*_):
+        if not s.samples:
+            s.set_status("Nothing recorded yet - ARM RUN and do a pull / launch first.");return
+        d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+        stamp=time.strftime("%Y%m%d-%H%M%S")
+        csv_fn=os.path.join(d,"dyno-%s.csv"%stamp)
+        txt_fn=os.path.join(d,"dyno-%s.txt"%stamp)
+        summ=dyno_summary(s.samples,s.mass)
+        try:
+            with open(csv_fn,"w",newline="") as f:
+                wr=csv.writer(f)
+                wr.writerow(["t_s","rpm","speed_kmh","throttle_pct","maf_g_s","kw_wheel","kw_engine_est","nm_engine_est"])
+                t0=s.samples[0]["t"]
+                for sm in s.samples:
+                    wr.writerow(["%.2f"%(sm["t"]-t0),sm.get("rpm") or "",sm.get("speed") or "",
+                                 sm.get("throttle") if sm.get("throttle") is not None else "",
+                                 sm.get("maf") if sm.get("maf") is not None else "",
+                                 "%.1f"%(sm.get("kw") or 0),"%.1f"%engine_power_kw(sm.get("kw") or 0),
+                                 "%.0f"%(sm.get("nm") or 0)])
+            v=s.app.vehicle or {}
+            lines=["ANONYMOUS OBD2 DYNO RUN (virtual dyno estimate, not a certified dyno)",
+                   "Vehicle: %s %s %s"%(v.get("year",""),v.get("make",""),v.get("model","")),
+                   "Mass used: %d kg (car + driver + fuel)"%s.mass,
+                   "Peak wheel power: %.0f kW (%.0f hp) @ %.0f rpm"%(summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_rpm"]),
+                   "Peak engine power est (15%% drivetrain loss): %.0f kW (%.0f hp)"%(summ["peak_kw_engine"],summ["peak_kw_engine"]*1.341),
+                   "Peak torque est: %.0f Nm @ %.0f rpm"%(summ["peak_nm"],summ["peak_nm_rpm"]),
+                   "MAF airflow power cross-check: %.0f kW engine est"%summ["peak_maf_kw"],
+                   "0-60 km/h: %s   0-100 km/h: %s   80-120 km/h: %s"%(fmt_t(summ["t_0_60"]),fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"])),
+                   "1/4 mile: %s @ %s km/h   Top speed in run: %.0f km/h   Distance: %.0f m"%(
+                       fmt_t(summ["t_quarter"]),("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--",
+                       summ["top_speed"],summ["distance"]),
+                   "Curve (rpm: wheel kW / Nm): "+(", ".join("%d: %.0f/%.0f"%(r,kw,nm) for r,kw,nm in dyno_curve(s.samples)) or "none"),
+                   "CSV: "+csv_fn]
+            open(txt_fn,"w").write("\n".join(lines)+"\n")
+            s.app.advanced["dyno"]="\n".join(lines)
+            s.set_status("Saved "+txt_fn+" and CSV. Peak %.0f kW wheel, 0-100 %s."%(summ["peak_kw_wheel"],fmt_t(summ["t_0_100"])))
+            s.app.log("Dyno run saved: "+txt_fn)
+        except Exception as e:
+            s.set_status("Save failed: %s"%e)
+    def close_win(s,*_):
+        s.closed=True;s.recording=False
+        try: s.destroy()
+        except Exception: pass
+        try:
+            s.app.dyno=None;s.app.present();s.app.select(s.app.idx)
+        except Exception: pass
+    # --- polling ---
+    def _poll(s):
+        cycle=0
+        while not s.closed:
+            elm=s.app.elm
+            if not elm:
+                time.sleep(0.4);continue
+            try:
+                rpm=pid_value(elm.cmd("010C",0.9),0x0C)
+                speed=pid_value(elm.cmd("010D",0.9),0x0D)
+                thr=pid_value(elm.cmd("0111",0.9),0x11)
+                maf=None
+                if cycle%2==0: maf=pid_value(elm.cmd("0110",0.9),0x10)
+                cycle+=1
+                if speed is None and rpm is None:
+                    time.sleep(0.2);continue
+                now=time.time()
+                speed=float(speed or 0);rpm=float(rpm or 0)
+                s.live_buf.append((now,speed))
+                s.live_buf=[x for x in s.live_buf if now-x[0]<=2.5]
+                # power from speed change over ~1 s window (integer km/h
+                # PID is too coarse sample-to-sample)
+                kw=0.0
+                old=None
+                for t0,v0 in s.live_buf:
+                    if now-t0>=0.8: old=(t0,v0)
+                if old and now-old[0]>=0.5:
+                    kw=wheel_power_kw(s.mass,old[1],speed,now-old[0])
+                    kw=max(0.0,min(700.0,kw))
+                nm=torque_nm(engine_power_kw(kw),rpm)
+                s.cur={"rpm":rpm,"speed":speed,"throttle":thr,"maf":maf,"kw":kw,"nm":nm}
+                if s.recording:
+                    s.samples.append({"t":now,"rpm":rpm,"speed":speed,
+                                      "throttle":thr,"maf":maf,"kw":kw,"nm":nm})
+                GLib.idle_add(s.refresh)
+            except Exception:
+                time.sleep(0.3)
+    def refresh(s):
+        c=s.cur
+        def big(key,text):
+            s.read[key].set_markup("<span size='32000' weight='bold'>%s</span>"%text)
+        big("speed","%.0f"%c["speed"]);big("rpm","%.0f"%c["rpm"])
+        big("kw","%.0f kW"%c["kw"]);big("eng","%.0f kW"%engine_power_kw(c["kw"]))
+        big("nm","%.0f Nm"%c["nm"])
+        big("thr",("%.0f%%"%c["throttle"]) if c["throttle"] is not None else "--")
+        if s.samples:
+            summ=dyno_summary(s.samples,s.mass)
+            s.timers.set_text("0-60 %s   0-100 %s   80-120 %s   1/4 mile %s @ %s km/h   distance %.0f m   PEAK %.0f kW wheel / %.0f Nm"%(
+                fmt_t(summ["t_0_60"]),fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"]),
+                fmt_t(summ["t_quarter"]),("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--",
+                summ["distance"],summ["peak_kw_wheel"],summ["peak_nm"]))
+        s.graph.queue_draw()
+        return False
+    def draw_curve(s,widget,cr):
+        w=widget.get_allocated_width();h=widget.get_allocated_height()
+        cr.set_source_rgb(0.02,0.06,0.04);cr.paint()
+        cr.set_source_rgb(0.1,0.76,0.49);cr.set_line_width(1)
+        for i in range(1,4):
+            cr.move_to(0,h*i/4);cr.line_to(w,h*i/4);cr.stroke()
+            cr.move_to(w*i/4,0);cr.line_to(w*i/4,h);cr.stroke()
+        cr.set_source_rgb(0.85,1,0.9);cr.select_font_face("Sans",0,1);cr.set_font_size(15)
+        curve=dyno_curve(s.samples)
+        if len(curve)<2:
+            cr.move_to(12,24)
+            cr.show_text("DYNO CURVE: power (yellow) + torque (green) vs RPM - ARM RUN, full-throttle pull")
+            return False
+        rmin=min(r for r,_,_ in curve);rmax=max(r for r,_,_ in curve)
+        kmax=max(kw for _,kw,_ in curve)*1.15 or 1
+        nmax=max(nm for _,_,nm in curve)*1.15 or 1
+        def xy(rpm,val,vmax):
+            x=50+(w-70)*(rpm-rmin)/max(1,(rmax-rmin))
+            y=h-30-(h-60)*val/vmax
+            return x,y
+        for idx,vmax,rgb in ((1,kmax,(1,0.84,0.04)),(2,nmax,(0.1,0.9,0.5))):
+            cr.set_source_rgb(*rgb);cr.set_line_width(3)
+            for i,pt in enumerate(curve):
+                x,y=xy(pt[0],pt[idx],vmax)
+                if i==0: cr.move_to(x,y)
+                else: cr.line_to(x,y)
+            cr.stroke()
+            for pt in curve:
+                x,y=xy(pt[0],pt[idx],vmax)
+                cr.arc(x,y,4,0,6.283);cr.fill()
+        cr.set_source_rgb(0.85,1,0.9);cr.set_font_size(14)
+        cr.move_to(10,18)
+        cr.show_text("POWER kW wheel (yellow, max %.0f)   TORQUE Nm est (green, max %.0f)   RPM %d-%d"%(
+            kmax/1.15,nmax/1.15,rmin,rmax))
+        cr.move_to(50,h-8);cr.show_text("%d rpm"%rmin)
+        cr.move_to(max(50,w-110),h-8);cr.show_text("%d rpm"%rmax)
+        return False
+
+
+def baud_const(b):
+    return getattr(termios,"B%d"%b,termios.B38400) if termios else 0
+
+class SerialT:
+    def __init__(s,port,baud=38400):
+        s.port=port;s.baud=baud
+        s.fd=os.open(port,os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+        if termios:
+            a=termios.tcgetattr(s.fd); tty.setraw(s.fd)
+            sp=baud_const(baud); a[4]=sp;a[5]=sp
+            a[2]=a[2]|termios.CLOCAL|termios.CREAD
+            a[2]=a[2]&~termios.PARENB&~termios.CSTOPB&~termios.CSIZE|termios.CS8
+            termios.tcsetattr(s.fd,termios.TCSANOW,a); termios.tcflush(s.fd,termios.TCIOFLUSH)
+    def write(s,d): os.write(s.fd,d)
+    def read(s,t=2.0):
+        end=time.time()+t;out=b""
+        while time.time()<end:
+            try:
+                c=os.read(s.fd,4096)
+                if c:
+                    out+=c
+                    if b">" in out: break
+            except BlockingIOError: time.sleep(0.03)
+            except OSError: break
+        return out.decode(errors="ignore")
+    def close(s):
+        try: os.close(s.fd)
+        except Exception: pass
+
+class TcpT:
+    def __init__(s,host,port):
+        s.sock=socket.create_connection((host,port),timeout=3);s.sock.settimeout(0.2)
+    def write(s,d): s.sock.sendall(d)
+    def read(s,t=2.0):
+        end=time.time()+t;out=b""
+        while time.time()<end:
+            try:
+                c=s.sock.recv(4096)
+                if c:
+                    out+=c
+                    if b">" in out: break
+            except socket.timeout: pass
+            except OSError: break
+        return out.decode(errors="ignore")
+    def close(s):
+        try: s.sock.close()
+        except Exception: pass
+
+class BleT:
+    """BLE ELM (FFF0/FFE0 style) via bleak when installed."""
+    def __init__(s,addr):
+        import asyncio
+        from bleak import BleakClient
+        s.asyncio=asyncio;s.loop=asyncio.new_event_loop();s.buf=b"";s.addr=addr
+        async def setup():
+            s.client=BleakClient(addr); await s.client.connect()
+            s.wchar=None;s.rchar=None
+            for svc in s.client.services:
+                for ch in svc.characteristics:
+                    u=ch.uuid.lower()
+                    if "write" in ch.properties and s.wchar is None: s.wchar=ch.uuid
+                    if ("notify" in ch.properties or "read" in ch.properties) and s.rchar is None: s.rchar=ch.uuid
+                    if u.endswith("fff2") or u.endswith("ffe1"): s.wchar=ch.uuid
+                    if u.endswith("fff1") or u.endswith("ffe1"): s.rchar=ch.uuid
+            if s.rchar:
+                try: await s.client.start_notify(s.rchar,lambda h,d: setattr(s,"buf",s.buf+bytes(d)))
+                except Exception: pass
+        s.loop.run_until_complete(setup())
+        if not s.wchar: raise RuntimeError("BLE dongle found but no writable characteristic")
+    def write(s,d):
+        s.loop.run_until_complete(s.client.write_gatt_char(s.wchar,d,response=False))
+    def read(s,t=2.0):
+        end=time.time()+t
+        while time.time()<end and b">" not in s.buf:
+            s.loop.run_until_complete(s.asyncio.sleep(0.05))
+        out=s.buf.decode(errors="ignore");s.buf=b"";return out
+    def close(s):
+        try: s.loop.run_until_complete(s.client.disconnect())
+        except Exception: pass
+
+class Elm:
+    def __init__(s,t): s.t=t;s.lock=threading.Lock()
+    def cmd(s,c,wait=2.0):
+        with s.lock:
+            s.t.write((c+"\r").encode()); return s.t.read(wait)
+    def init(s,proto):
+        r=s.cmd("ATZ",3); s.cmd("ATE0");s.cmd("ATL0");s.cmd("ATS0");s.cmd("ATH0")
+        s.cmd("ATSP"+proto,3); return r
+    def close(s): s.t.close()
+
+def probe_serial(port):
+    for b in BAUDS:
+        try:
+            t=SerialT(port,b); t.write(b"ATZ\r"); r=t.read(1.6)
+            if any(k in r.upper() for k in ("ELM","OBD",">","V1.","V2.")):
+                return (port,b,r.strip().splitlines()[-1] if r.strip() else "ELM")
+            t.close()
+        except Exception: continue
+    return None
+
+def usb_ports():
+    ports=[]
+    for pat in ("/dev/serial/by-id/*","/dev/ttyUSB*","/dev/ttyACM*","/dev/rfcomm*","/dev/ttyAMA*"):
+        for p in sorted(glob.glob(pat)):
+            rp=os.path.realpath(p)
+            if rp not in ports and os.access(rp,os.R_OK|os.W_OK): ports.append(rp)
+            elif rp not in ports: ports.append(rp)  # still list; connect error will explain perms
+    return ports
+
+
+def bt_wake():
+    try:
+        subprocess.run([os.path.expanduser("~/.local/bin/anonymous-obd2-bluetooth")],
+                       timeout=25, capture_output=True)
+    except Exception:
+        pass
+    try:
+        subprocess.run(["rfkill","unblock","bluetooth"],timeout=3,capture_output=True)
+        subprocess.run(["bluetoothctl","power","on"],timeout=5,capture_output=True)
+    except Exception:
+        pass
+
+def bt_adapter_ok():
+    try:
+        out = subprocess.run(["bluetoothctl","show"],timeout=5,capture_output=True,text=True).stdout
+        return ("Controller" in out), ("Powered: yes" in out), out.strip().splitlines()[:3]
+    except Exception as e:
+        return False, False, [str(e)]
+
+BT_MAC_FILE=os.path.expanduser("~/.config/anonymous-obd2/bluetooth-dongle.txt")
+def remembered_mac():
+    try:
+        m=open(BT_MAC_FILE).read().strip().upper()
+        return m if re.fullmatch(r"[0-9A-F:]{17}",m) else None
+    except Exception:
+        return None
+def remember_mac(mac):
+    try:
+        os.makedirs(os.path.dirname(BT_MAC_FILE),exist_ok=True)
+        open(BT_MAC_FILE,"w").write(mac.upper()+"\n")
+    except Exception:
+        pass
+def clean_bt_name(mac,name):
+    name=(name or "").strip()
+    if not name or name.upper()==mac.upper() or name.upper()==mac.upper().replace(":","-"):
+        return "unnamed"
+    return name
+def parse_bt_lines(out,devs):
+    for line in (out or "").splitlines():
+        line=re.sub(r"\x1b\[[0-9;]*m","",line)
+        m=re.search(r"Device\s+([0-9A-F:]{17})\s+(.*)",line.strip(),re.I) or \
+          re.match(r"\s*([0-9A-F:]{17})\s+(.*)",line,re.I)
+        if m:
+            mac=m.group(1).upper(); name=clean_bt_name(mac,m.group(2))
+            if mac not in devs or (devs[mac]=="unnamed" and name!="unnamed"):
+                devs[mac]=name
+    return devs
+def bt_devices(scan=True, log=None, rounds=2, seconds=12):
+    devs={}
+    bt_wake()
+    have, powered, info = bt_adapter_ok()
+    if log:
+        log("Bluetooth adapter: %s powered: %s" % ("found" if have else "NOT FOUND", "yes" if powered else "no"))
+    if scan and have:
+        for rnd in range(1,rounds+1):
+            if log: log("Scanning classic Bluetooth (BR/EDR) round %d/%d, %ds - dongle light flashing, ignition ON, phone Bluetooth OFF..."%(rnd,rounds,seconds))
+            # bredr transport first (classic ELM327); plain scan fallback.
+            for args in (["bluetoothctl","--timeout",str(seconds),"scan","bredr"],
+                         ["bluetoothctl","--timeout",str(seconds),"scan","on"]):
+                try:
+                    o=subprocess.run(args,timeout=seconds+8,capture_output=True,text=True)
+                    parse_bt_lines(o.stdout+o.stderr,devs)
+                    if "Invalid" not in (o.stdout+o.stderr) and "unknown" not in (o.stdout+o.stderr).lower():
+                        break
+                except Exception as e:
+                    if log: log("scan error: %s"%e)
+            try:
+                o=subprocess.run(["bluetoothctl","devices"],timeout=5,capture_output=True,text=True)
+                parse_bt_lines(o.stdout,devs)
+            except Exception:
+                pass
+            if log: log("Round %d seen so far: %d device(s)"%(rnd,len(devs)))
+            if any(looks_obd(n) for n in devs.values()):
+                break
+        try:
+            o=subprocess.run(["hcitool","scan","--length","8"],timeout=20,capture_output=True,text=True)
+            parse_bt_lines(o.stdout,devs)
+        except Exception:
+            pass
+    else:
+        try:
+            o=subprocess.run(["bluetoothctl","devices"],timeout=5,capture_output=True,text=True)
+            parse_bt_lines(o.stdout,devs)
+        except Exception:
+            pass
+    out=sorted(devs.items())
+    if log:
+        if out:
+            for mac,name in out: log("Seen: %s  %s"%(name,mac))
+        else:
+            log("Bluetooth devices seen: none")
+    return out
+
+def looks_obd(name):
+    return any(k in (name or "").upper() for k in ("OBD","ELM","HH","V-LINK","VLINK","VGATE","ICAR","OBDLINK",
+        "KONNWEI","SCAN","DIAG","CARISTA","FIXD","LELINK","VEEPEAK","BAFX","PANLONG","ANCEL","XTOOL","VIDENT","OBDII"))
+def rank_candidates(devs,remembered=None):
+    def score(d):
+        mac,name=d
+        if remembered and mac.upper()==remembered.upper(): return 0
+        if looks_obd(name): return 1
+        if name=="unnamed": return 2
+        return 3
+    return sorted(devs,key=lambda d:(score(d),d[1].upper(),d[0]))
+
+# ---------- vehicle catalogue (legal generic, no proprietary maker data) ----------
+def load_vehicles():
+    paths=[os.path.expanduser("~/.local/share/anonymous-obd2/vehicles.json"),
+           "/usr/share/anonymous-obd2/vehicles.json",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)),"vehicles-1.1.8.json")]
+    for fp in paths:
+        try:
+            d=json.load(open(fp))
+            if d.get("makes"): return d
+        except Exception: pass
+    return {"makes":{"Holden":{"protocol_hint":"Auto first.","models":[{"model":"Commodore","from":1978,"to":2020}]},
+                     "Toyota":{"protocol_hint":"Auto first.","models":[{"model":"Corolla","from":1966,"to":2027}]}}}
+VEHICLES=load_vehicles()
+def proto_for(make,year):
+    """Return (index into PROTOS, note). Auto is always safe; this is only a hint."""
+    m=(make or "").lower()
+    try: y=int(year)
+    except Exception: y=0
+    if y and y<1996: return 0,"Pre-1996: may not be OBD2 at all - maker connector/tool may be needed. Trying Auto."
+    if any(x in m for x in ("hino","fuso","scania","volvo trucks","man","daf","iveco","kenworth","freightliner","peterbilt","mack","international","ud trucks")):
+        return 10,"Heavy truck hint: SAE J1939. If no reply, switch protocol to 0 Auto and retry."
+    if y and y<2004:
+        if any(x in m for x in ("holden","chevrolet","gmc","cadillac","dodge","jeep","chrysler")):
+            return 2,"Hint J1850 VPW (GM/Mopar era). Clone dongles often lack VPW - hardware limit. Auto also worth a try."
+        if "ford" in m: return 1,"Hint J1850 PWM (Ford era). Auto also worth a try."
+        if any(x in m for x in ("volkswagen","audi","skoda","seat","porsche","bmw","mercedes","peugeot","citroen","renault","fiat","alfa","volvo","opel","vauxhall")):
+            return 5,"Hint KWP fast (Euro era). Auto also worth a try."
+        return 3,"Hint ISO 9141-2 (Jap/Korean era). Auto also worth a try."
+    if y and y<2008: return 0,"2004-2007 changeover years: Auto (CAN/KWP both possible)."
+    return 6,"Hint CAN 11/500 (2008+ standard). Auto also works."
+
+def apply_typing(text,pos,ch):
+    pos=max(0,min(pos,len(text))); return text[:pos]+ch+text[pos:],pos+len(ch)
+def apply_backspace(text,pos):
+    pos=max(0,min(pos,len(text)))
+    if pos==0: return text,0
+    return text[:pos-1]+text[pos:],pos-1
+
+class VehiclePicker(Gtk.Window):
+    """Type make/model, pick year, system lists models for that make+year. Fullscreen, keys work."""
+    def __init__(s,app):
+        super().__init__(title="ANONYMOUS OBD2 - Pick Vehicle")
+        s.app=app;app.picker=s;s.typing=0;s._setting=False;s.set_decorated(False);s.fullscreen();s.set_transient_for(app);s.set_modal(True);s.set_keep_above(True)
+        box=Gtk.Box(orientation=1,spacing=8);box.set_border_width(16);s.add(box)
+        total=sum(len(v.get("models",[])) for v in VEHICLES["makes"].values())
+        box.pack_start(Gtk.Label(label="SCAN BY VEHICLE  -  type make / model, pick year  (%d makes, %d models in catalogue)"%(len(VEHICLES["makes"]),total)),False,False,2)
+        row=Gtk.Box(spacing=8);box.pack_start(row,False,False,2)
+        row.pack_start(Gtk.Label(label="MAKE:"),False,False,0)
+        s.make_e=Gtk.Entry();s.make_e.set_placeholder_text("type make e.g. Holden / Toyota / Ford")
+        s.make_e.connect("changed",lambda *_:None if s._setting else s.refresh());row.pack_start(s.make_e,True,True,0)
+        row.pack_start(Gtk.Label(label="YEAR:"),False,False,0)
+        s.year_c=Gtk.ComboBoxText();s.year_c.append_text("Any year")
+        for y in range(2027,1979,-1): s.year_c.append_text(str(y))
+        s.year_c.set_active(0);s.year_c.connect("changed",lambda *_:s.refresh());row.pack_start(s.year_c,False,False,0)
+        row.pack_start(Gtk.Label(label="MODEL:"),False,False,0)
+        s.model_e=Gtk.Entry();s.model_e.set_placeholder_text("type model e.g. Commodore / Tiida / Hilux")
+        s.model_e.connect("changed",lambda *_:None if s._setting else s.refresh_models());row.pack_start(s.model_e,True,True,0)
+        panes=Gtk.Box(spacing=8);box.pack_start(panes,True,True,0)
+        s.make_store=Gtk.ListStore(str);s.make_tv=Gtk.TreeView(model=s.make_store)
+        s.make_tv.append_column(Gtk.TreeViewColumn("Make",Gtk.CellRendererText(),text=0))
+        s.make_tv.get_selection().connect("changed",s.on_make)
+        sw=Gtk.ScrolledWindow();sw.add(s.make_tv);panes.pack_start(sw,True,True,0)
+        s.model_store=Gtk.ListStore(str,str);s.model_tv=Gtk.TreeView(model=s.model_store)
+        s.model_tv.append_column(Gtk.TreeViewColumn("Model",Gtk.CellRendererText(),text=0))
+        s.model_tv.append_column(Gtk.TreeViewColumn("Years",Gtk.CellRendererText(),text=1))
+        s.model_tv.get_selection().connect("changed",s.on_model)
+        s.model_tv.connect("row-activated",lambda *_:s.scan())
+        sw2=Gtk.ScrolledWindow();sw2.add(s.model_tv);panes.pack_start(sw2,True,True,0)
+        s.detail=Gtk.Label(label="Pick a make, then a model. Not listed? Type it in and tap SCAN TYPED VEHICLE - it gets saved.")
+        s.detail.set_line_wrap(True);box.pack_start(s.detail,False,False,2)
+        brow=Gtk.Box(spacing=8);box.pack_start(brow,False,False,2)
+        s.buttons=[]
+        for label,fn in [("SCAN THIS VEHICLE",lambda *_:s.scan()),("SCAN TYPED VEHICLE",lambda *_:s.scan(typed=True)),
+                         ("PREVIOUS VEHICLE",lambda *_:s.previous()),("BACK",lambda *_:s.close())]:
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.buttons.append(b);brow.pack_start(b,True,True,0)
+        s.typeline=Gtk.Label(label="Typing in: MAKE");box.pack_start(s.typeline,False,False,0)
+        box.pack_start(Gtk.Label(label="Type make/model  -  Arrows move  -  Enter select/scan  -  Backspace back (empty box)  -  Esc back  -  Super desktop"),False,False,0)
+        s.focusables=[s.make_e,s.year_c,s.model_e,s.make_tv,s.model_tv]+s.buttons
+        for i,wd in enumerate(s.focusables):
+            wd.set_can_focus(True)
+            for sub in [wd]+(wd.get_children() if isinstance(wd,Gtk.Container) else []):
+                sub.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            if isinstance(wd,Gtk.Button):
+                wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        for i,ent in ((0,s.make_e),(2,s.model_e)):
+            ent.connect("button-press-event",lambda w,e,i=i:(s.select(i),False)[1])
+        s.connect("key-press-event",s.key);s.refresh();s.show_all();s.fullscreen();s.present();s.idx=0;s.select(0)
+        for ms in (300,900,1800):
+            GLib.timeout_add(ms,lambda:(s.present(),s.select(s.idx),False)[2])
+    def year(s):
+        t=s.year_c.get_active_text() or "Any year"
+        return None if t=="Any year" else int(t)
+    def refresh(s):
+        q=s.make_e.get_text().strip().lower();y=s.year()
+        s.make_store.clear()
+        for make in sorted(VEHICLES["makes"]):
+            if q and q not in make.lower():
+                # also keep makes that have a matching model typed in model box
+                mq=s.model_e.get_text().strip().lower()
+                if not mq or not any(mq in m["model"].lower() for m in VEHICLES["makes"][make]["models"]): continue
+            s.make_store.append([make])
+        s.refresh_models()
+    def selected_make(s):
+        model,it=s.make_tv.get_selection().get_selected()
+        if it: return model[it][0]
+        q=s.make_e.get_text().strip()
+        for make in VEHICLES["makes"]:
+            if make.lower()==q.lower(): return make
+        return q or None
+    def on_make(s,*_):
+        make=s.selected_make()
+        if make and s.make_e.get_text()!=make:
+            s._setting=True;s.make_e.set_text(make);s.make_e.set_position(-1);s._setting=False
+        s.refresh_models()
+    def refresh_models(s):
+        make=s.selected_make();y=s.year();mq=s.model_e.get_text().strip().lower()
+        s.model_store.clear()
+        if not make or make not in VEHICLES["makes"]:
+            # search models across all makes when typing a model first
+            if mq:
+                for mk in sorted(VEHICLES["makes"]):
+                    for m in VEHICLES["makes"][mk]["models"]:
+                        if mq in m["model"].lower() and (not y or m["from"]<=y<=m["to"]):
+                            s.model_store.append(["%s %s"%(mk,m["model"]),"%d-%d"%(m["from"],m["to"])])
+            return
+        for m in VEHICLES["makes"][make]["models"]:
+            if y and not (m["from"]<=y<=m["to"]): continue
+            if mq and mq not in m["model"].lower(): continue
+            s.model_store.append([m["model"],"%d-%d"%(m["from"],m["to"])])
+    def on_model(s,*_):
+        model,it=s.model_tv.get_selection().get_selected()
+        if not it: return
+        make=s.selected_make();name=model[it][0];y=s.year() or ""
+        hint=VEHICLES["makes"].get(make,{}).get("protocol_hint","Auto first.") if make in VEHICLES["makes"] else ""
+        idx,note=proto_for(make,y or 0)
+        s.detail.set_text("%s %s %s  -  %s  %s"%(y,make or "",name,hint,note))
+    def chosen(s,typed=False):
+        y=s.year()
+        if typed:
+            make=s.make_e.get_text().strip() or "Custom"
+            model=s.model_e.get_text().strip() or "Vehicle"
+            return make,model,y
+        model,it=s.model_tv.get_selection().get_selected()
+        if it:
+            name=model[it][0];make=s.selected_make()
+            if make not in VEHICLES["makes"] and " " in name:
+                # cross-make search row "Make Model"
+                for mk in VEHICLES["makes"]:
+                    if name.startswith(mk+" "): return mk,name[len(mk)+1:],y
+            return make,name,y
+        return s.chosen(typed=True)
+    def previous(s):
+        try:
+            prev=json.load(open(os.path.expanduser("~/.config/anonymous-obd2/previous-vehicles.json")))
+            if prev:
+                v=prev[-1];s.make_e.set_text(v.get("make",""));s.model_e.set_text(v.get("model",""))
+                if v.get("year"):
+                    vals=[r[0] for r in s.year_c.get_model()]
+                    if str(v["year"]) in vals: s.year_c.set_active(vals.index(str(v["year"])))
+                s.detail.set_text("Previous: %s %s %s - tap SCAN THIS VEHICLE"%(v.get("year",""),v.get("make",""),v.get("model","")))
+                s.refresh();return
+        except Exception: pass
+        s.detail.set_text("No previous vehicle saved yet.")
+    def scan(s,typed=False):
+        make,model,y=s.chosen(typed)
+        if not make or not model:
+            s.detail.set_text("Type or pick a make and model first.");return
+        s.app.set_vehicle(make,model,y);s.close();s.app.scan_vehicle()
+    def select(s,i,focus=True):
+        s.idx=i%len(s.focusables)
+        if s.idx in (0,2): s.typing=s.idx
+        s.show_typing()
+        for j,wd in enumerate(s.focusables):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+            if isinstance(wd,Gtk.ComboBox):
+                ch=wd.get_child()
+                if ch:
+                    cctx=ch.get_style_context()
+                    if j==s.idx: cctx.add_class("sel")
+                    else: cctx.remove_class("sel")
+        if focus: s.focusables[s.idx].grab_focus()
+    def entry(s): return s.make_e if s.typing==0 else s.model_e
+    def show_typing(s):
+        try:
+            ent=s.entry();name="MAKE" if s.typing==0 else "MODEL"
+            s.typeline.set_text("Typing in: %s   '%s'   (click a box or arrow to it, then type)"%(name,ent.get_text()))
+        except Exception: pass
+    def type_char(s,ch):
+        ent=s.entry();text,pos=apply_typing(ent.get_text(),ent.get_position(),ch)
+        s._setting=True;ent.set_text(text);ent.set_position(pos);s._setting=False
+        if s.typing==0: s.refresh()
+        else: s.refresh_models()
+        s.show_typing()
+    def back_char(s):
+        ent=s.entry()
+        if not ent.get_text(): return False
+        text,pos=apply_backspace(ent.get_text(),ent.get_position())
+        s._setting=True;ent.set_text(text);ent.set_position(pos);s._setting=False
+        if s.typing==0: s.refresh()
+        else: s.refresh_models()
+        s.show_typing();return True
+    def close(s):
+        s.app.picker=None;s.destroy();s.app.present();s.app.fullscreen()
+        GLib.timeout_add(150,lambda:(s.app.select(s.app.idx),False)[1])
+    def key(s,w,e):
+        # Vehicle picker open but this window got the key (focus race):
+        # forward it so typing/arrows still land in the picker.
+        if getattr(s,"picker",None) is not None:
+            try: return s.picker.key(w,e)
+            except Exception: s.picker=None
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        foc=s.get_focus()
+        # sync with real focus, incl. combo child widgets
+        for i,wd in enumerate(s.focusables):
+            if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                s.idx=i;break
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9): s.iconify();return True
+        if k==Gdk.KEY_Escape: s.close();return True
+        if k==Gdk.KEY_BackSpace:
+            if s.back_char(): return True  # delete a letter from make/model
+            s.close();return True
+        if k in (Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            cur_wd=s.focusables[s.idx]
+            if isinstance(cur_wd,Gtk.TreeView) and k in (Gdk.KEY_Up,Gdk.KEY_Down):
+                return False  # move in the list, highlight stays on the list
+            if isinstance(foc,Gtk.Entry) and k in (Gdk.KEY_Left,Gdk.KEY_Right) and foc.get_text():
+                pos=foc.get_position()
+                if (k==Gdk.KEY_Left and pos>0) or (k==Gdk.KEY_Right and pos<len(foc.get_text())):
+                    return False  # move cursor in typed text; at the edge, arrows move on
+            step=1 if k in (Gdk.KEY_Down,Gdk.KEY_Right,Gdk.KEY_Tab) else -1
+            s.select(s.idx+step);return True
+        # TYPING: printable keys go into MAKE/MODEL even if Gtk focus is
+        # lost (button/list/behind-window had it) - this was the bug.
+        ch=getattr(e,"string","") or ""
+        if len(ch)==1 and ord(ch)>=32 and not (e.state&(Gdk.ModifierType.CONTROL_MASK|Gdk.ModifierType.MOD1_MASK)):
+            if ch==" " and s.idx not in (0,2):
+                pass  # space activates a selected button below
+            else:
+                if s.idx not in (0,2): s.select(s.typing)
+                s.type_char(ch);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            wd=s.focusables[s.idx]
+            if isinstance(wd,Gtk.Button): wd.emit("clicked");return True
+            if isinstance(wd,Gtk.ComboBox): wd.popup();return True
+            if k!=Gdk.KEY_space: s.scan();return True
+        return False
+
+class App(Gtk.Window):
+    def __init__(s):
+        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.7")
+        s.elm=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
+        s.history={};s.graph_pid='RPM';s.recording=False;s.record_file=None;s.supported=None;s.advanced={};s.dyno=None
+        css=Gtk.CssProvider();css.load_from_data(b"""
+        window{background:#050807} button{background:#102018;color:#eafff0;border:4px solid #19c37d;
+        border-radius:14px;font-size:17px;padding:12px} button:hover{background:#17402a}
+        entry,combobox{background:#0b1510;color:#eafff0;font-size:16px}
+        label{color:#d8ffe6;font-size:16px} textview{background:#07100b;color:#b9ffd2;font-size:15px}
+        treeview{background:#07100b;color:#eafff0;font-size:16px} button:focus,combobox:focus{background:#7a1010;border:4px solid #ffd60a}
+        button.sel,combobox.sel,entry.sel{background:#7a1010;border:4px solid #ffd60a;color:#ffffff}
+        button.sel label{color:#ffd60a} combobox.sel entry,combobox.sel button{background:#7a1010;color:#ffffff}
+        treeview.sel{background:#7a1010;color:#ffffff}
+        button.mainmenu{background:#8f1111;border:4px solid #ffd60a;color:#ffffff;font-size:20px;font-weight:bold}
+        button.mainmenu label{color:#ffffff}
+        button.mainmenu.sel{background:#c01616;border:4px solid #ffffff}""")
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,600)
+        s.set_decorated(False);s.fullscreen()
+        box=Gtk.Box(orientation=1,spacing=6);s.add(box)
+        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.7  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
+        box.pack_start(title,False,False,4)
+        s.nav=[]  # (widget,row,col)
+        r1=Gtk.Box(spacing=6);box.pack_start(r1,False,False,2)
+        mb=Gtk.Button(label="\u25c0 MAIN MENU");mb.connect("clicked",lambda *_:s.back_to_main())
+        mb.set_can_focus(True);mb.get_style_context().add_class("mainmenu")
+        mb.set_size_request(190,-1);s.nav.append((mb,0,0));r1.pack_start(mb,False,False,0)
+        s.port=Gtk.ComboBoxText();s.port.set_entry_text_column(0)
+        for p in usb_ports()+["tcp://192.168.0.10:35000"]: s.port.append_text(p)
+        s.port.set_active(0);s.port.set_can_focus(True);s.nav.append((s.port,0,1));r1.pack_start(s.port,True,True,0)
+        s.proto=Gtk.ComboBoxText()
+        for p in PROTOS: s.proto.append_text(p)
+        s.proto.set_active(0);s.proto.set_can_focus(True);s.nav.append((s.proto,0,2));r1.pack_start(s.proto,True,True,0)
+        for ci,(label,fn) in enumerate([("AUTO-DETECT",s.autodetect),("Connect",s.connect_dongle),("Bluetooth Pair",s.bt_pair)]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,0,3+ci));r1.pack_start(b,True,True,0)
+        r2=Gtk.Box(spacing=6);box.pack_start(r2,False,False,2)
+        for ci,(label,fn) in enumerate([("MAIN MENU",lambda *_:s.back_to_main()),("VEHICLE",lambda *_:s.open_vehicle()),("Live Data",s.toggle_live),("Read Codes",lambda *_:s.codes()),
+                         ("Freeze Frame",lambda *_:s.freeze()),("VIN / Info",lambda *_:s.vin()),
+                         ("Clear Codes",s.clear),("Save Report",lambda *_:s.save())]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,1,ci));r2.pack_start(b,True,True,0)
+        r3=Gtk.Box(spacing=6);box.pack_start(r3,False,False,2)
+        s.graph_btn=None;s.record_btn=None
+        for ci,(label,fn) in enumerate([("READINESS",lambda *_:s.advanced_run("readiness")),
+                         ("MODE 06 TESTS",lambda *_:s.advanced_run("mode06")),
+                         ("O2 TESTS",lambda *_:s.advanced_run("o2")),
+                         ("GRAPH: RPM",s.cycle_graph),("RECORD CSV",s.toggle_record),
+                         ("SUPPORTED PIDs",lambda *_:s.advanced_run("supported"))]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            if label.startswith("GRAPH"): s.graph_btn=b
+            if label=="RECORD CSV": s.record_btn=b
+            s.nav.append((b,2,ci));r3.pack_start(b,True,True,0)
+        r4=Gtk.Box(spacing=6);box.pack_start(r4,False,False,2)
+        for ci,(label,fn) in enumerate([("DYNO RUN",lambda *_:s.open_dyno("dyno")),
+                         ("0-100 TIMER",lambda *_:s.open_dyno("timer")),
+                         ("DYNO HELP",s.dyno_help)]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,3,ci));r4.pack_start(b,True,True,0)
+        s.status=Gtk.Label(label="Plug USB cable in, or power Bluetooth/Wi-Fi dongle + ignition ON, then AUTO-DETECT.")
+        s.status.set_line_wrap(True);box.pack_start(s.status,False,False,2)
+        panes=Gtk.Box(spacing=6);box.pack_start(panes,True,True,0)
+        s.store=Gtk.ListStore(str,str,str,str,str)
+        tv=Gtk.TreeView(model=s.store);tv.set_can_focus(False)
+        for i,t in enumerate(("Live PID","Value","Min","Max","Avg")):
+            tv.append_column(Gtk.TreeViewColumn(t,Gtk.CellRendererText(),text=i))
+        tv.get_selection().connect("changed",s.on_pid_row)
+        sw=Gtk.ScrolledWindow();sw.add(tv);panes.pack_start(sw,True,True,0)
+        gbox=Gtk.Box(orientation=1,spacing=2);panes.pack_start(gbox,True,True,0)
+        s.graph_label=Gtk.Label(label="GRAPH: RPM  (tap a PID row, or GRAPH button to cycle)")
+        s.graph_label.set_line_wrap(True);gbox.pack_start(s.graph_label,False,False,0)
+        s.graph=Gtk.DrawingArea();s.graph.set_size_request(320,220)
+        s.graph.connect("draw",s.draw_graph);gbox.pack_start(s.graph,True,True,0)
+        s.logv=Gtk.TextView();s.logv.set_editable(False);s.logv.set_can_focus(False)
+        sw2=Gtk.ScrolledWindow();sw2.set_size_request(-1,150);sw2.add(s.logv);box.pack_start(sw2,False,False,0)
+        s.connect("key-press-event",s.key)
+        for i,(wd,r,c) in enumerate(s.nav):
+            # connect to the widget AND its children (combo entry/button) so
+            # arrows are caught before GtkEntry/GtkButton defaults swallow them
+            for sub in [wd]+(wd.get_children() if isinstance(wd,Gtk.Container) else []):
+                sub.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            if isinstance(wd,Gtk.Button):
+                wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        s.show_all();s.fullscreen();s.present();s.idx=3;s.select(3)
+        try: Gtk.key_snooper_install(s._snoop,None)
+        except Exception: pass
+        GLib.timeout_add(300,lambda:(s.present(),s.select(s.idx),False)[2])
+        GLib.timeout_add(1500,lambda:(s.select(s.idx,False),False)[1])
+        GLib.timeout_add(2000,s._refocus)
+        s.log("POWERHOUSE 1.4.7 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
+        if "--vehicle" in sys.argv: GLib.timeout_add(900,lambda:(s.open_vehicle(),False)[1])
+    def select(s,i,focus=True):
+        # Manual highlight: arrows move THIS, visible even if Gtk focus is lost.
+        s.idx=i%len(s.nav)
+        for j,(wd,r,c) in enumerate(s.nav):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+            if isinstance(wd,Gtk.ComboBox):
+                ch=wd.get_child()
+                if ch:
+                    cctx=ch.get_style_context()
+                    if j==s.idx: cctx.add_class("sel")
+                    else: cctx.remove_class("sel")
+        if focus: s.nav[s.idx][0].grab_focus()
+    def _refocus(s):
+        try:
+            s.select(s.idx,False)  # repaint highlight
+            if s.picker is None and s.is_active() and s.get_focus() is None: s.nav[s.idx][0].grab_focus()
+        except Exception: pass
+        return True
+    def _snoop(s,widget,event,data=None):
+        # Escape hatch: caught before any widget (dropdown entry, popup,
+        # treeview) can swallow it. Only while POWERHOUSE is the active
+        # window and no vehicle picker / dyno screen is on top.
+        try:
+            if getattr(s,"_leaving",False) or s.picker is not None or s.dyno is not None: return False
+            if not s.is_active(): return False
+            k=event.keyval
+            if k in (Gdk.KEY_Escape,Gdk.KEY_BackSpace) or \
+               ((event.state&Gdk.ModifierType.CONTROL_MASK) and k in (Gdk.KEY_q,Gdk.KEY_Q)):
+                s.back_to_main();return True
+        except Exception: pass
+        return False
+    def back_to_main(s,*_):
+        if getattr(s,"_leaving",False): return
+        s._leaving=True;s.live=False;s.recording=False
+        def _close():
+            try:
+                if s.elm: s.elm.close()
+            except Exception: pass
+        threading.Thread(target=_close,daemon=True).start()
+        launched=False
+        for sc in (os.path.expanduser("~/.local/bin/anonymous-obd2-scanner"),
+                   os.path.expanduser("~/bin/anonymous-obd2-scanner"),
+                   "/usr/local/bin/anonymous-obd2-scanner"):
+            if os.path.exists(sc):
+                try:
+                    subprocess.Popen([sc],start_new_session=True);launched=True;break
+                except Exception: pass
+        if not launched:
+            try: s.set_keep_above(False);s.iconify()
+            except Exception: pass
+        # Guarantee exit even if the main loop is wedged: scanner is
+        # already launched/signalled above.
+        GLib.timeout_add(900,lambda:(os._exit(0),False)[1])
+        Gtk.main_quit()
+    def key(s,w,e):
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        foc=s.get_focus()
+        # NOTE: arrows ALWAYS move the highlight here, even from the port
+        # dropdown's text entry - that entry was swallowing Left/Right.
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9) or \
+           ((e.state&Gdk.ModifierType.CONTROL_MASK) and (e.state&Gdk.ModifierType.MOD1_MASK) and k in (Gdk.KEY_d,Gdk.KEY_D)):
+            s.iconify();return True
+        if k in (Gdk.KEY_BackSpace,Gdk.KEY_Escape) or \
+           ((e.state&Gdk.ModifierType.CONTROL_MASK) and k in (Gdk.KEY_q,Gdk.KEY_Q)):
+            s.back_to_main();return True
+        if k in (Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            # sync idx with whatever actually has focus (mouse/touch/autodetect),
+            # incl. the entry/button child inside a dropdown
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                    s.idx=i;break
+            rows={}
+            for i,(wd,r,c) in enumerate(s.nav): rows.setdefault(r,[]).append(i)
+            for r in rows: rows[r].sort(key=lambda i:s.nav[i][2])
+            r,c=s.nav[s.idx][1],s.nav[s.idx][2];row=rows[r];pos=row.index(s.idx)
+            if k in (Gdk.KEY_Right,Gdk.KEY_Tab): nxt=row[(pos+1)%len(row)]
+            elif k in (Gdk.KEY_Left,Gdk.KEY_ISO_Left_Tab): nxt=row[(pos-1)%len(row)]
+            else:
+                other=rows[sorted(rows)[(sorted(rows).index(r)+(1 if k==Gdk.KEY_Down else -1))%len(rows)]]
+                nxt=min(other,key=lambda i:abs(s.nav[i][2]-c))
+            s.select(nxt);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                    s.idx=i;break
+            wd=s.nav[s.idx][0]
+            if isinstance(wd,Gtk.ComboBox): wd.popup()
+            else: wd.emit("clicked")
+            return True
+        return False
+    def log(s,m):
+        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),str(m)+"\n"),s.status.set_text(str(m)))[0])
+    def set_port(s,p):
+        vals=[r[0] for r in s.port.get_model()]
+        if p not in vals: s.port.append_text(p)
+        s.port.set_active_id(p) if False else s.port.set_active(([r[0] for r in s.port.get_model()]).index(p))
+
+    def open_vehicle(s):
+        VehiclePicker(s)
+    def open_dyno(s,mode="dyno"):
+        if s.dyno is not None:
+            try: s.dyno.present();return
+            except Exception: s.dyno=None
+        if s.live:
+            s.live=False
+            s.log("Live table paused while DYNO RUN polls RPM/speed fast.")
+        s.dyno=DynoWindow(s,mode)
+    def dyno_help(s,*_):
+        s.log("DYNO RUN: connect dongle, set mass preset (VY SS 1650 kg / TIIDA 1160 kg incl driver), ARM RUN, full-throttle pull in one gear = power/torque curve vs RPM. 0-100 TIMER: arm at a standstill, launch, timer starts when car moves; also 0-60, 80-120, 1/4 mile + trap speed. SAVE RUN writes CSV+report to ~/OBD2 Reports. Estimate from speed+mass, not a certified dyno. Passenger operates, private road/track.")
+    def set_vehicle(s,make,model,year):
+        s.vehicle={"make":make,"model":model,"year":year}
+        idx,note=proto_for(make,year or 0);s.proto.set_active(idx)
+        s.log("Vehicle: %s %s %s - protocol set to %s. %s"%(year or "",make,model,PROTOS[idx],note))
+        try:
+            d=os.path.expanduser("~/.config/anonymous-obd2");os.makedirs(d,exist_ok=True)
+            fp=os.path.join(d,"previous-vehicles.json")
+            prev=json.load(open(fp)) if os.path.exists(fp) else []
+            if s.vehicle not in prev: prev.append(s.vehicle)
+            json.dump(prev[-50:],open(fp,"w"),indent=1)
+        except Exception: pass
+    def scan_vehicle(s):
+        v=s.vehicle or {}
+        s.log("Scanning %s %s %s: auto-detect dongle, connect, read codes + VIN..."%(v.get("year",""),v.get("make",""),v.get("model","")))
+        s.pending_scan=True
+        if s.elm:
+            s.pending_scan=False;s.codes();s.vin()
+        else:
+            s.autodetect()
+    def autodetect(s,*_):
+        s.log("AUTO-DETECT: remembered dongle, USB cables, Bluetooth classic, Wi-Fi last...")
+        threading.Thread(target=s._scan,daemon=True).start()
+    def _scan(s):
+        hits=[]
+        mac=remembered_mac()
+        if mac:
+            s.log("Remembered Bluetooth dongle %s - trying it first..."%mac)
+            if s._try_bt_candidate(mac,"remembered dongle"):
+                return False
+            s.log("Remembered dongle did not answer - full scan next.")
+        for p in usb_ports():
+            if "rfcomm" in p: continue
+            s.log("Probing USB "+p+" ...")
+            r=probe_serial(p)
+            if r: hits.append((p,r[1],r[2]));s.log("FOUND USB: %s @%d %s"%(p,r[1],r[2]))
+        if hits:
+            s.found=hits;GLib.idle_add(s.set_port,hits[0][0])
+            s.log("AUTO-DETECT done: USB dongle %s - tap Connect."%hits[0][0])
+            if s.pending_scan: GLib.timeout_add(400,lambda:(s.connect_dongle(),False)[1])
+            return False
+        s.log("No USB dongle answered - Bluetooth Pair scan next (no Wi-Fi timeout first).")
+        if s._bt_pair():
+            return False
+        s.log("Bluetooth did not answer - trying Wi-Fi ELM addresses (short timeout)...")
+        for host,port in WIFI:
+            try:
+                t=TcpT(host,port);t.write(b"ATZ\r");r=t.read(1.2);t.close()
+                if any(k in r.upper() for k in ("ELM","OBD",">")):
+                    hits.append(("tcp://%s:%d"%(host,port),0,r.strip()));s.log("FOUND Wi-Fi ELM "+host);break
+            except Exception: pass
+        s.found=hits
+        if hits:
+            GLib.idle_add(s.set_port,hits[0][0])
+            s.log("AUTO-DETECT done: Wi-Fi ELM %s - tap Connect."%hits[0][0])
+            if s.pending_scan: GLib.timeout_add(400,lambda:(s.connect_dongle(),False)[1])
+        else:
+            s.pending_scan=False
+            s.log("No dongle answered (tried remembered/USB/Bluetooth/Wi-Fi). Dongle light flashing? Ignition ON? Phone Bluetooth OFF? Then Bluetooth Pair again.")
+        return False
+    def bt_pair(s,*_):
+        s.log("Bluetooth Pair: waking adapter, classic scan, pair + ATZ probe per candidate...")
+        threading.Thread(target=s._bt_pair,daemon=True).start()
+    def _pair_one(s,addr,name):
+        # Legacy PIN 1234 then 0000. bt-agent (bluez-tools) if present,
+        # else bluetoothctl agent script with PIN lines for its prompt.
+        for pin in ("1234","0000"):
+            agent=None
+            try:
+                if subprocess.run(["which","bt-agent"],capture_output=True).returncode==0:
+                    pf="/tmp/anonymous-obd2-pin.txt";open(pf,"w").write(pin+"\n")
+                    agent=subprocess.Popen(["bt-agent","-c","KeyboardDisplay","-p",pf],
+                                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    time.sleep(0.5)
+            except Exception:
+                agent=None
+            script=("agent KeyboardDisplay\ndefault-agent\npower on\npairable on\n"
+                    "pair %s\n%s\ntrust %s\nconnect %s\nquit\n"%(addr,pin,addr,addr))
+            try:
+                o=subprocess.run(["bluetoothctl"],input=script,timeout=40,capture_output=True,text=True)
+                tail=[ln.strip() for ln in (o.stdout+o.stderr).splitlines() if ln.strip()][-4:]
+                for ln in tail: s.log(ln[:160])
+                if any(k in (o.stdout+o.stderr) for k in ("Pairing successful","already paired","Connected: yes")):
+                    return True
+            except Exception as e:
+                s.log("pair error (%s): %s"%(pin,e))
+            finally:
+                if agent:
+                    try: agent.terminate()
+                    except Exception: pass
+            # Check paired state before trying next PIN.
+            try:
+                o=subprocess.run(["bluetoothctl","info",addr],timeout=5,capture_output=True,text=True)
+                if "Paired: yes" in o.stdout:
+                    subprocess.run(["bluetoothctl","trust",addr],timeout=5,capture_output=True)
+                    return True
+            except Exception:
+                pass
+        return False
+    def _try_bt_candidate(s,addr,name):
+        s.log("Pairing %s %s (PIN 1234/0000)..."%(name,addr))
+        paired=s._pair_one(addr,name)
+        s.log("Pair result %s: %s"%(name,"paired/trusted" if paired else "not confirmed - still trying rfcomm"))
+        for cmd in (["rfcomm","release","0"],["sudo","-n","rfcomm","release","0"]):
+            try: subprocess.run(cmd,timeout=5,capture_output=True)
+            except Exception: pass
+        bound=False
+        for cmd in (["sudo","-n","rfcomm","bind","0",addr,"1"],
+                    ["rfcomm","bind","0",addr,"1"],
+                    ["pkexec","rfcomm","bind","0",addr,"1"]):
+            try:
+                o=subprocess.run(cmd,timeout=20,capture_output=True,text=True)
+                if os.path.exists("/dev/rfcomm0"):
+                    bound=True;break
+                if o.stderr.strip(): s.log(cmd[0]+" rfcomm: "+o.stderr.strip()[:160])
+            except Exception as e:
+                s.log(cmd[0]+" rfcomm error: %s"%e)
+        if not bound and not os.path.exists("/dev/rfcomm0"):
+            s.log("No rfcomm for %s %s - next candidate."%(name,addr));return False
+        try: subprocess.run(["sudo","-n","chmod","666","/dev/rfcomm0"],timeout=5,capture_output=True)
+        except Exception: pass
+        s.log("Probing %s on /dev/rfcomm0 with ATZ..."%name)
+        r=probe_serial("/dev/rfcomm0")
+        if not r:
+            s.log("%s paired but did not answer ATZ - not the ELM (or ignition off). Next candidate."%name)
+            return False
+        remember_mac(addr)
+        s.found=[("/dev/rfcomm0",r[1],r[2])]
+        s.log("ELM ANSWERED: %s %s - %s. Remembered for next time. Connecting..."%(name,addr,r[2]))
+        GLib.idle_add(s.set_port,"/dev/rfcomm0")
+        GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
+        return True
+    def _bt_pair(s):
+        devs=bt_devices(True,log=s.log)
+        if not devs:
+            have,powered,info=bt_adapter_ok()
+            if not have:
+                s.log("No Bluetooth adapter seen. Desktop Bluetooth Check for the verdict; plug in the USB Bluetooth dongle.")
+            elif not powered:
+                s.log("Adapter found but NOT powered. Desktop Bluetooth Check, then retry Bluetooth Pair.")
+            else:
+                s.log("Adapter on, NOTHING seen in classic scan. Dongle light flashing? Ignition ON? Phone Bluetooth OFF? Move laptop closer, retry Bluetooth Pair.")
+            return False
+        cands=rank_candidates(devs,remembered_mac())
+        s.log("Trying %d candidate(s) in order: %s"%(len(cands),", ".join("%s (%s)"%(n,a) for a,n in cands)))
+        for addr,name in cands:
+            if s._try_bt_candidate(addr,name):
+                return True
+        s.log("No candidate answered ATZ. Seen: %s. Dongle light flashing? Ignition ON? Phone Bluetooth OFF (unpair from phone if needed)? Retry Bluetooth Pair."%
+              ", ".join("%s (%s)"%(n,a) for a,n in devs))
+        return False
+    def connect_dongle(s,*_):
+        p=(s.port.get_active_text() or "").strip()
+        if not p: s.log("No port selected - tap AUTO-DETECT.");return
+        s.log("Connecting "+p+" ...")
+        threading.Thread(target=s._connect,args=(p,),daemon=True).start()
+    def _connect(s,p):
+        try:
+            if s.elm: s.elm.close()
+            if p.startswith("tcp://"):
+                h,pt=p[6:].rsplit(":",1);t=TcpT(h,int(pt))
+            elif p.startswith("ble://"):
+                t=BleT(p[6:])
+            else:
+                baud=38400
+                for h in s.found:
+                    if h[0]==p and h[1]: baud=h[1]
+                try: t=SerialT(p,baud)
+                except PermissionError:
+                    raise RuntimeError("Permission on %s - log out/in once (dialout group) or replug cable."%p)
+            s.elm=Elm(t);proto=(s.proto.get_active_text() or "0")[0]
+            r=s.elm.init(proto)
+            s.log("Connected: "+(r.strip().splitlines()[-1] if r.strip() else p)+"  Protocol "+proto)
+            s.log(s.elm.cmd("ATI").strip()+" | "+s.elm.cmd("ATDP").strip())
+            if s.pending_scan:
+                s.pending_scan=False;s.codes();s.vin()
+        except Exception as e:
+            s.log("Connect failed: %s (dongle power, ignition ON, try AUTO-DETECT / Bluetooth Pair)"%e)
+    def need(s):
+        if not s.elm: s.log("Connect first.");return False
+        return True
+    def toggle_live(s,*_):
+        if not s.need(): return
+        s.live=not s.live
+        s.log("Live data "+("ON - polling supported PIDs, graph + min/max/avg running." if s.live else "OFF."))
+        if s.live: threading.Thread(target=s._live,daemon=True).start()
+    def discover_supported(s):
+        found=set()
+        for base in (0x00,0x20,0x40,0x60,0x80,0xA0):
+            if base and (base not in found): continue
+            r=s.elm.cmd("01%02X"%base,2.0); found|=supported_from(r,base)
+        s.supported=found or None
+        return found
+    def _live(s):
+        try: s.discover_supported()
+        except Exception: s.supported=None
+        poll=[pid for pid in sorted(PIDS) if not s.supported or pid in s.supported]
+        if s.supported: s.log("Supported PIDs: %d reported, polling %d known live PIDs."%(len(s.supported),len(poll)))
+        while s.live and s.elm:
+            rows=[];snapshot={}
+            for pid in poll:
+                if not s.live: break
+                name=PIDS[pid][0]
+                v=pid_value(s.elm.cmd("01%02X"%pid,1.2),pid)
+                if v is None: continue
+                snapshot[name]=round(v,3)
+                hist=s.history.setdefault(name,collections.deque(maxlen=180));hist.append(v)
+                mn,mx,av=stats(list(hist))
+                rows.append((name,"%.2f"%v,"%.2f"%mn,"%.2f"%mx,"%.2f"%av))
+            if s.recording and snapshot: s.write_record(snapshot)
+            def upd(rows=rows):
+                s.store.clear()
+                for row in rows: s.store.append(list(row))
+                s.graph.queue_draw()
+                hist=list(s.history.get(s.graph_pid,[]))
+                if hist:
+                    mn,mx,av=stats(hist)
+                    s.graph_label.set_text("GRAPH: %s  now %.2f  min %.2f  max %.2f  avg %.2f  (%d samples)"%(
+                        s.graph_pid,hist[-1],mn,mx,av,len(hist)))
+            GLib.idle_add(upd);time.sleep(0.3)
+    def on_pid_row(s,sel):
+        model,it=sel.get_selected()
+        if it:
+            s.graph_pid=model[it][0]
+            if s.graph_btn: s.graph_btn.set_label("GRAPH: "+s.graph_pid)
+            s.graph.queue_draw()
+    def cycle_graph(s,*_):
+        names=[PIDS[p][0] for p in sorted(PIDS) if s.history.get(PIDS[p][0])] or [PIDS[p][0] for p in sorted(PIDS)]
+        i=names.index(s.graph_pid) if s.graph_pid in names else -1
+        s.graph_pid=names[(i+1)%len(names)]
+        if s.graph_btn: s.graph_btn.set_label("GRAPH: "+s.graph_pid)
+        s.graph_label.set_text("GRAPH: "+s.graph_pid)
+        s.graph.queue_draw()
+    def draw_graph(s,widget,cr):
+        w=widget.get_allocated_width();h=widget.get_allocated_height()
+        cr.set_source_rgb(0.02,0.06,0.04);cr.paint()
+        cr.set_source_rgb(0.1,0.76,0.49);cr.set_line_width(1)
+        for i in range(1,4):
+            cr.move_to(0,h*i/4);cr.line_to(w,h*i/4);cr.stroke()
+            cr.move_to(w*i/4,0);cr.line_to(w*i/4,h);cr.stroke()
+        vals=list(s.history.get(s.graph_pid,[]))
+        cr.set_source_rgb(0.85,1,0.9);cr.select_font_face("Sans",0,1);cr.set_font_size(15)
+        if len(vals)<2:
+            cr.move_to(12,24);cr.show_text(s.graph_pid+" - start Live Data");return False
+        mn,mx,av=stats(vals);span=(mx-mn) or 1.0;pad=span*0.15;lo,hi=mn-pad,mx+pad
+        cr.set_source_rgb(1,0.84,0.04);cr.set_line_width(3)
+        for i,v in enumerate(vals):
+            x=8+(w-16)*i/(len(vals)-1);y=h-18-(h-44)*(v-lo)/(hi-lo)
+            if i==0: cr.move_to(x,y)
+            else: cr.line_to(x,y)
+        cr.stroke()
+        cr.set_source_rgb(0.85,1,0.9);cr.set_font_size(14)
+        cr.move_to(10,18);cr.show_text("%s  %.2f  (min %.2f max %.2f avg %.2f)"%(s.graph_pid,vals[-1],mn,mx,av))
+        return False
+    def toggle_record(s,*_):
+        s.recording=not s.recording
+        if s.recording:
+            d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+            s.record_file=os.path.join(d,time.strftime("live-%Y%m%d-%H%M%S.csv"))
+            s.log("Recording live CSV: "+s.record_file+" (start Live Data if not running)")
+        else:
+            s.log("Recording stopped: "+str(s.record_file))
+        if s.record_btn: s.record_btn.set_label("RECORDING..." if s.recording else "RECORD CSV")
+    def write_record(s,snapshot):
+        try:
+            new=not os.path.exists(s.record_file)
+            cols=["time"]+[PIDS[p][0] for p in sorted(PIDS)]
+            with open(s.record_file,"a",newline="") as f:
+                wr=csv.DictWriter(f,fieldnames=cols,extrasaction="ignore")
+                if new: wr.writeheader()
+                row={"time":time.strftime("%H:%M:%S")};row.update(snapshot);wr.writerow(row)
+        except Exception as e: s.log("Record failed: %s"%e)
+    def parse_dtcs(s,r):
+        hx=[int(x,16) for x in re.findall(r"[0-9A-F]{2}",r.upper())];codes=[]
+        for i in range(len(hx)-1):
+            a,b=hx[i],hx[i+1]
+            if a==0 and b==0: continue
+            if a in (0x43,0x47,0x4A): continue
+            letter="PCBU"[(a>>6)&3];code="%s%d%X%02X"%(letter,(a>>4)&3,a&0xF,b)
+            if code not in codes and not code.endswith("000"): codes.append(code)
+        return codes
+    def codes(s):
+        if not s.need(): return
+        for label,cmd in (("Stored","03"),("Pending","07"),("Permanent","0A")):
+            r=s.elm.cmd(cmd,3);cs=s.parse_dtcs(r)
+            s.log(label+": "+(", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs) if cs else "none / no reply"))
+    def freeze(s):
+        if not s.need(): return
+        threading.Thread(target=s._freeze,daemon=True).start()
+    def _freeze(s):
+        code=freeze_dtc(s.elm.cmd("020200",3))
+        lines=["FREEZE FRAME (snapshot when the fault set):",
+               "  Fault that set it: %s %s"%(code,DTC.get(code,"")) if code else "  No freeze-frame fault stored."]
+        got=0
+        for pid in sorted(PIDS):
+            v=pid_value(s.elm.cmd("02%02X00"%pid,1.5),pid,mode=2)
+            if v is not None:
+                lines.append("  %-24s %.2f"%(PIDS[pid][0],v));got+=1
+        if not got: lines.append("  (ECU returned no freeze-frame PID values)")
+        s.advanced["freeze"]="\n".join(lines)
+        for ln in lines: s.log(ln)
+    def advanced_run(s,kind):
+        if not s.need(): return
+        threading.Thread(target=s._advanced,args=(kind,),daemon=True).start()
+    def _advanced(s,kind):
+        try:
+            if kind=="readiness":
+                lines=["READINESS MONITORS:"]
+                got=decode_readiness(s.elm.cmd("0101",3),0x01)
+                lines+=got or ["  No reply to 0101 (protocol/dongle may not support it)."]
+                got2=decode_readiness(s.elm.cmd("0141",3),0x41)
+                if got2: lines+=got2
+                lines.append("  NOT COMPLETE = monitor has not run yet since codes were cleared / battery off. Drive cycle needed, not a fault by itself.")
+            elif kind=="mode06":
+                lines=["MODE 06 ON-BOARD TEST RESULTS (catalyst, O2, EGR, EVAP, misfire counters):"]
+                recs=parse_mode06(s.elm.cmd("06",5))
+                if not recs:
+                    # some ECUs want a specific MID; try the common ones
+                    for mid in (0x01,0x05,0x21,0x31,0x41,0x81,0xA1):
+                        recs+=parse_mode06(s.elm.cmd("06%02X"%mid,3))
+                if recs:
+                    # dedupe identical records
+                    seen=set();uniq=[]
+                    for r in recs:
+                        k=(r["mid"],r["tid"],r["value"],r["min"],r["max"])
+                        if k not in seen: seen.add(k);uniq.append(r)
+                    lines+=[ "  "+mode06_line(r) for r in uniq]
+                    lines.append("  Values are raw test units (maker scaling varies) - PASS/FAIL vs the ECU's own limits is the useful bit.")
+                else:
+                    lines.append("  No Mode 06 reply - older/protocol-limited ECUs often do not support it. Try CAN protocol on 2008+ cars.")
+            elif kind=="o2":
+                lines=["MODE 05 O2 SENSOR TESTS:"]
+                sup=hex_bytes(s.elm.cmd("0500",3))
+                lines.append("  Supported test IDs reply: "+" ".join("%02X"%b for b in sup) if sup else "  No reply to 0500.")
+                got=0
+                for tid in range(0x01,0x0A):
+                    r=s.elm.cmd("05%02X"%tid,2)
+                    d=pid_bytes(r,5,tid)
+                    if d:
+                        lines.append("  TID %02X: %s"%(tid," ".join("%02X"%b for b in d)));got+=1
+                if not got: lines.append("  No O2 test data - many CAN cars put O2 results in MODE 06 instead. Tap MODE 06 TESTS.")
+            else:  # supported
+                found=s.discover_supported()
+                lines=["SUPPORTED PIDs: %d reported by ECU."%len(found)]
+                known=[PIDS[p][0] for p in sorted(PIDS) if p in found]
+                lines.append("  Live PIDs this car offers: "+(", ".join(known) if known else "none of our known set / no reply"))
+                lines.append("  All supported: "+", ".join("%02X"%p for p in sorted(found)))
+            s.advanced[kind]="\n".join(lines)
+            for ln in lines: s.log(ln)
+        except Exception as e:
+            s.log("Advanced %s failed: %s"%(kind,e))
+    def vin(s):
+        if not s.need(): return
+        s.log("VIN: "+s.elm.cmd("0902",4).strip())
+        s.log("Calibration: "+s.elm.cmd("0904",3).strip()+" ECU: "+s.elm.cmd("090A",3).strip())
+    def clear(s,*_):
+        if not s.need(): return
+        d=Gtk.MessageDialog(parent=s,flags=0,type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.YES_NO,text="Clear fault codes? This turns the light off until faults return.")
+        if d.run()==Gtk.ResponseType.YES: s.log("Clear: "+s.elm.cmd("04",3).strip())
+        d.destroy()
+    def save(s):
+        d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+        fn=os.path.join(d,time.strftime("report-%Y%m%d-%H%M%S.txt"))
+        buf=s.logv.get_buffer()
+        head=("Vehicle: %s %s %s\n"%(s.vehicle.get("year",""),s.vehicle.get("make",""),s.vehicle.get("model",""))) if s.vehicle else ""
+        adv="\n\n".join(s.advanced.values())
+        open(fn,"w").write(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else ""))
+        s.log("Saved "+fn)
+
+if __name__=="__main__":
+    App();Gtk.main()
+PAYLOAD_EVADN_OBD2
+
+install_payload anonymous-obd2-powerhouse <<'PAYLOAD_ANONYMOUS_OBD2_POWERHOUSE'
+#!/usr/bin/env python3
+# ANONYMOUS OBD2 POWERHOUSE 1.4.7 - legal diagnostics only.
+# 1.4.7: POWERHOUSE is back in the upgrade payloads (it was missing
+# since 1.3.7, so Josh's Vaio kept launching the stale 1.3.7 copy).
+# App.connect() renamed connect_dongle - it shadowed Gtk.Widget.connect,
+# so s.connect("key-press-event",...) ran a dongle connect (the phantom
+# tcp://192.168.0.10 attempt) instead of registering the key handler.
+# Bluetooth Pair: classic BR/EDR discovery rounds, every device logged
+# (unnamed included), candidates ranked, pair/trust/rfcomm + ATZ probe
+# per candidate, remembered MAC tried first. AUTO-DETECT: remembered/USB/
+# Bluetooth before Wi-Fi, plain log of what was tried.
+# 1.3.7 ESCAPE FIX: big red MAIN MENU button top-left (always visible),
+# Esc/Backspace/Ctrl+Q caught by a key snooper even if focus is lost in a
+# dropdown/entry, back_to_main always lands on the tile main menu (signals
+# the running scanner + relaunches it, hard-exit fallback so it can never
+# sit stuck on POWERHOUSE). Josh photo 2026-12-28 23:54 showed an old
+# 1.1.4 POWERHOUSE with no MAIN MENU at all - upgrade replaces every copy.
+# 1.3.3 DYNO RUN: virtual dyno power/torque vs RPM (estimate from speed
+# change + mass, aero/rolling included), 0-60/0-100/80-120 timers,
+# quarter-mile time + trap speed, MAF power cross-check, save run
+# CSV+report. VY SS / TIIDA mass presets. Passenger operates it.
+# 1.2.8 ADVANCED: live graphs (min/max/avg, CSV record), supported-PID
+# discovery, decoded freeze frame, readiness monitors (0101/0141),
+# Mode 06 on-board test results, Mode 05 O2 tests, expanded PID set.
+# 1.2.6: vehicle make/model TYPING fix - letters are handled by the picker
+# itself and inserted into the MAKE/MODEL box even if Gtk focus is lost to
+# a window behind; picker is modal, reclaims focus, App forwards keys to it
+# while open, and a status line shows what you typed. No keys/immobiliser/
+# tuning/odometer.
+# 1.2.0: arrows FIXED - manual red/yellow selection highlight on every screen
+# (not Gtk :focus alone, which was invisible on the Vaio), keypad arrows too,
+# dedupe cleared each idle so repeat arrow presses are never swallowed.
+# Auto-detect: USB serial (CH340/CP210x/FTDI/PL2303/CDC-ACM), Bluetooth classic SPP (rfcomm),
+# Bluetooth LE (bleak if present), Wi-Fi ELM327 (TCP 35000). No keys/immobiliser/tuning/odometer.
+import os,sys,glob,time,threading,socket,subprocess,re,json,csv,collections
+try:
+    import termios,tty
+except Exception:
+    termios=None
+import gi; gi.require_version('Gtk','3.0')
+from gi.repository import Gtk,GLib,Gdk
+
+PIDS={0x04:("Engine load %",lambda a,b:a*100/255),0x05:("Coolant C",lambda a,b:a-40),
+0x06:("STFT B1 %",lambda a,b:(a-128)*100/128),0x07:("LTFT B1 %",lambda a,b:(a-128)*100/128),
+0x0B:("MAP kPa",lambda a,b:a),0x0C:("RPM",lambda a,b:(a*256+b)/4),0x0D:("Speed km/h",lambda a,b:a),
+0x0E:("Timing adv",lambda a,b:a/2-64),0x0F:("Intake C",lambda a,b:a-40),0x10:("MAF g/s",lambda a,b:(a*256+b)/100),
+0x11:("Throttle %",lambda a,b:a*100/255),0x1F:("Run time s",lambda a,b:a*256+b),
+0x2F:("Fuel %",lambda a,b:a*100/255),0x33:("Baro kPa",lambda a,b:a),0x42:("Module V",lambda a,b:(a*256+b)/1000),
+0x46:("Ambient C",lambda a,b:a-40),0x5C:("Oil temp C",lambda a,b:a-40),
+0x0A:("Fuel press kPa",lambda a,b:a*3),0x14:("O2 B1S1 V",lambda a,b:a/200),
+0x15:("O2 B1S2 V",lambda a,b:a/200),0x16:("O2 B2S1 V",lambda a,b:a/200),
+0x17:("O2 B2S2 V",lambda a,b:a/200),0x18:("O2 B3S1 V",lambda a,b:a/200),
+0x19:("O2 B3S2 V",lambda a,b:a/200),0x1A:("O2 B4S1 V",lambda a,b:a/200),
+0x1B:("O2 B4S2 V",lambda a,b:a/200),0x21:("Dist with MIL km",lambda a,b:a*256+b),
+0x22:("Fuel rail kPa",lambda a,b:((a*256)+b)*0.079),0x23:("Fuel rail direct kPa",lambda a,b:((a*256)+b)*10),
+0x24:("O2 wide B1S1 lambda",lambda a,b:((a*256)+b)*2/65535),
+0x2C:("EGR commanded %",lambda a,b:a*100/255),0x2D:("EGR error %",lambda a,b:(a-128)*100/128),
+0x2E:("EVAP purge %",lambda a,b:a*100/255),0x30:("Warm-ups cleared",lambda a,b:a),
+0x31:("Dist since clear km",lambda a,b:a*256+b),0x32:("EVAP press Pa",lambda a,b:((a*256)+b)/4),
+0x3C:("Cat temp B1S1 C",lambda a,b:((a*256)+b)/10-40),0x3D:("Cat temp B2S1 C",lambda a,b:((a*256)+b)/10-40),
+0x3E:("Cat temp B1S2 C",lambda a,b:((a*256)+b)/10-40),0x3F:("Cat temp B2S2 C",lambda a,b:((a*256)+b)/10-40),
+0x44:("Commanded lambda",lambda a,b:((a*256)+b)*2/65535),0x45:("Relative throttle %",lambda a,b:a*100/255),
+0x47:("Throttle B %",lambda a,b:a*100/255),0x48:("Throttle C %",lambda a,b:a*100/255),
+0x49:("Accel pedal D %",lambda a,b:a*100/255),0x4A:("Accel pedal E %",lambda a,b:a*100/255),
+0x4B:("Accel pedal F %",lambda a,b:a*100/255),0x4C:("Commanded throttle %",lambda a,b:a*100/255),
+0x4D:("Time with MIL min",lambda a,b:a*256+b),0x4E:("Time since clear min",lambda a,b:a*256+b),
+0x5A:("Relative accel %",lambda a,b:a*100/255),0x5E:("Fuel rate L/h",lambda a,b:((a*256)+b)/20)}
+DTC={"P0100":"MAF circuit","P0101":"MAF range","P0113":"IAT high","P0118":"ECT high","P0128":"Thermostat",
+"P0133":"O2 slow B1","P0171":"System lean B1","P0172":"System rich B1","P0300":"Random misfire",
+"P0325":"Knock sensor","P0335":"Crank sensor","P0340":"Cam sensor","P0401":"EGR flow","P0420":"Catalyst eff B1",
+"P0442":"EVAP small leak","P0455":"EVAP large leak","P0500":"Speed sensor","P0562":"System voltage low",
+"P0700":"Trans control","U0100":"Lost comms ECM","U0101":"Lost comms TCM","U0121":"Lost comms ABS",
+"C0035":"ABS wheel LF","B0028":"Airbag circuit"}
+PROTOS=["0 Auto","1 J1850 PWM","2 J1850 VPW","3 ISO 9141-2","4 KWP 5-baud","5 KWP fast",
+"6 CAN 11/500","7 CAN 29/500","8 CAN 11/250","9 CAN 29/250","A SAE J1939"]
+BAUDS=[38400,9600,115200,57600,19200,230400]
+WIFI=[("192.168.0.10",35000),("192.168.1.10",35000),("192.168.0.1",35000),
+("10.0.0.10",35000),("192.168.1.1",35000),("192.168.4.1",35000)]
+
+# ---------- advanced diagnostics: pure parsers (unit-tested) ----------
+def hex_bytes(r):
+    return [int(x,16) for x in re.findall(r"[0-9A-F]{2}",(r or "").upper())]
+def pid_bytes(r,mode,pid):
+    """Data bytes after <mode+0x40> <pid> in an ELM reply, or None."""
+    hx=hex_bytes(r)
+    for i in range(len(hx)-1):
+        if hx[i]==mode+0x40 and hx[i+1]==pid:
+            d=hx[i+2:]
+            if mode==2 and d: d=d[1:]  # freeze frame number byte
+            return d
+    return None
+def pid_value(r,pid,mode=1):
+    d=pid_bytes(r,mode,pid)
+    if not d or pid not in PIDS: return None
+    a=d[0]; b=d[1] if len(d)>1 else 0
+    try: return PIDS[pid][1](a,b)
+    except Exception: return None
+def supported_from(r,base):
+    """0100/0120/... bitmask -> set of supported PIDs."""
+    d=pid_bytes(r,1,base); out=set()
+    if not d or len(d)<4: return out
+    for i in range(32):
+        if d[i//8]>>(7-(i%8))&1: out.add(base+i+1)
+    return out
+SPARK_MON=["Catalyst","Heated catalyst","EVAP system","Secondary air","A/C refrigerant","O2 sensor","O2 sensor heater","EGR system"]
+COMP_MON=["NMHC catalyst","NOx/SCR monitor","Boost pressure","Reserved","Reserved","Exhaust gas sensor","PM filter","EGR/VVT system"]
+def decode_readiness(r,pid=0x01):
+    d=pid_bytes(r,1,pid)
+    if not d or len(d)<4: return None
+    a,b,c,dd=d[:4]; lines=[]
+    if pid==0x01:
+        lines.append("MIL (check engine light): %s   Stored DTC count: %d"%("ON" if a&0x80 else "OFF",a&0x7F))
+    else:
+        lines.append("Monitor status THIS drive cycle:")
+    comp=bool(b&0x08)
+    lines.append("Ignition type: %s"%("Compression (diesel)" if comp else "Spark (petrol)"))
+    for i,name in enumerate(("Misfire","Fuel system","Components")):
+        if b>>i&1:
+            lines.append("  %-22s %s"%(name,"NOT COMPLETE" if b>>(i+4)&1 else "COMPLETE"))
+    names=COMP_MON if comp else SPARK_MON
+    for i,name in enumerate(names):
+        if c>>i&1:
+            lines.append("  %-22s %s"%(name,"NOT COMPLETE" if dd>>i&1 else "COMPLETE"))
+    if len(lines)<=2: lines.append("  (no monitors reported supported)")
+    return lines
+MID_NAMES={0x01:"O2 B1S1",0x02:"O2 B1S2",0x03:"O2 B1S3",0x04:"O2 B1S4",0x05:"O2 B2S1",0x06:"O2 B2S2",
+0x07:"O2 B2S3",0x08:"O2 B2S4",0x21:"Catalyst B1",0x22:"Catalyst B2",0x23:"Catalyst B3",0x24:"Catalyst B4",
+0x31:"EGR B1",0x32:"EGR B2",0x35:"VVT B1",0x36:"VVT B2",0x39:"MDH B1",0x3A:"MDH B2",
+0x3B:"MDH B3",0x3C:"MDH B4",0x41:"EVAP cap off",0x42:"EVAP leak 0.090in",0x43:"EVAP leak 0.040in",
+0x44:"EVAP leak 0.020in",0x45:"EVAP purge flow",0x71:"Secondary air 1",0x72:"Secondary air 2",
+0x81:"Fuel system B1",0x82:"Fuel system B2",0x83:"Fuel system B3",0x84:"Fuel system B4",
+0xA1:"Misfire general",0xA2:"Misfire cyl1",0xA3:"Misfire cyl2",0xA4:"Misfire cyl3",0xA5:"Misfire cyl4",
+0xA6:"Misfire cyl5",0xA7:"Misfire cyl6",0xA8:"Misfire cyl7",0xA9:"Misfire cyl8",0xAA:"Misfire cyl9",
+0xAB:"Misfire cyl10",0xAC:"Misfire cyl11",0xAD:"Misfire cyl12"}
+def parse_mode06(r):
+    """Mode 06 records. CAN: 46 MID TID UASID val16 min16 max16.
+    Pre-CAN: 46 MID TID val8 min8 max8. Returns list of dicts."""
+    hx=hex_bytes(r); out=[]; i=0
+    while i<len(hx):
+        if hx[i]!=0x46: i+=1; continue
+        rest=hx[i+1:]
+        # CAN record needs 9 bytes after 46; prefer it when the following
+        # bytes line up (next record/end) or plenty of data remains.
+        if len(rest)>=9 and (len(rest)==9 or (len(rest)>9 and rest[9]==0x46) or len(rest)>=18):
+            mid,tid,uas=rest[0],rest[1],rest[2]
+            val=(rest[3]<<8)|rest[4]; mn=(rest[5]<<8)|rest[6]; mx=(rest[7]<<8)|rest[8]
+            out.append({"mid":mid,"tid":tid,"uas":uas,"value":val,"min":mn,"max":mx,"can":True})
+            i+=10
+        elif len(rest)>=5:
+            mid,tid=rest[0],rest[1]
+            out.append({"mid":mid,"tid":tid,"uas":None,"value":rest[2],"min":rest[3],"max":rest[4],"can":False})
+            i+=6
+        else: break
+    return out
+def mode06_line(rec):
+    name=MID_NAMES.get(rec["mid"],"Monitor %02X"%rec["mid"])
+    ok=rec["min"]<=rec["value"]<=rec["max"]
+    return "%s (MID %02X TID %02X): value %s, limits %s..%s  -> %s"%(
+        name,rec["mid"],rec["tid"],rec["value"],rec["min"],rec["max"],"PASS" if ok else "FAIL / out of limits")
+def freeze_dtc(r):
+    d=pid_bytes(r,2,0x02)
+    if not d or len(d)<2 or (d[0]==0 and d[1]==0): return None
+    return "%s%d%X%02X"%("PCBU"[(d[0]>>6)&3],(d[0]>>4)&3,d[0]&0xF,d[1])
+def stats(vals):
+    if not vals: return (0,0,0)
+    return (min(vals),max(vals),sum(vals)/len(vals))
+
+# ---------- dyno run tools: pure maths (unit-tested) ----------
+# Virtual dyno from road speed: wheel power = rate of change of kinetic
+# energy + aero drag + rolling resistance. It is an ESTIMATE (mass, wind,
+# slope, speed-PID rate and integer km/h all move it), not a certified
+# chassis dyno. Engine figure assumes drivetrain loss. Diagnostics only.
+DYNO_PRESETS=[("VY SS",1650),("TIIDA",1160),("CUSTOM",1400)]
+def kmh_ms(v): return v/3.6
+def wheel_power_kw(mass_kg,v1_kmh,v2_kmh,dt,cda=0.65,crr=0.012,rho=1.225):
+    """Wheel power (kW) accelerating mass from v1 to v2 km/h over dt s."""
+    if dt<=0 or mass_kg<=0: return 0.0
+    v1,v2=kmh_ms(v1_kmh),kmh_ms(v2_kmh); vavg=(v1+v2)/2.0
+    ke=0.5*mass_kg*(v2*v2-v1*v1)/dt
+    aero=0.5*rho*cda*vavg**3
+    roll=crr*mass_kg*9.81*vavg
+    return (ke+aero+roll)/1000.0
+def engine_power_kw(wheel_kw,loss=0.15):
+    return wheel_kw/(1.0-loss) if wheel_kw>0 else 0.0
+def torque_nm(power_kw,rpm):
+    if not rpm or rpm<200 or power_kw<=0: return 0.0
+    return power_kw*9549.3/rpm
+def maf_power_kw(maf_g_s):
+    """Rough petrol engine power from airflow: ~0.84 kW per g/s MAF."""
+    if not maf_g_s or maf_g_s<=0: return 0.0
+    return maf_g_s*0.84
+def crossing_time(samples,target_kmh):
+    """Interpolated time (s, relative to first sample) speed first reaches
+    target. samples: list of dicts with t (s) and speed (km/h)."""
+    if not samples: return None
+    t0=samples[0]["t"]
+    if samples[0]["speed"]>=target_kmh: return 0.0
+    for a,b in zip(samples,samples[1:]):
+        if a["speed"]<target_kmh<=b["speed"]:
+            span=b["speed"]-a["speed"]
+            frac=(target_kmh-a["speed"])/span if span else 0.0
+            return (a["t"]+frac*(b["t"]-a["t"]))-t0
+    return None
+def split_time(samples,lo_kmh,hi_kmh):
+    a=crossing_time(samples,lo_kmh); b=crossing_time(samples,hi_kmh)
+    if a is None or b is None or b<a: return None
+    return b-a
+def launch_time(samples,target_kmh):
+    """0-target time measured from when the car actually starts moving
+    (speed first exceeds 3 km/h), so reaction/arm delay does not count."""
+    if not samples: return None
+    start=None
+    for i,s in enumerate(samples):
+        if s["speed"]>3:
+            # interpolate back to 0 between previous sample and this one
+            if i==0: start=s["t"]
+            else:
+                p=samples[i-1]; span=s["speed"]-p["speed"]
+                frac=(0-p["speed"])/span if span else 0.0
+                start=p["t"]+max(0.0,min(1.0,frac))*(s["t"]-p["t"])
+            break
+    if start is None: return None
+    end=crossing_time(samples,target_kmh)
+    if end is None: return None
+    return (samples[0]["t"]+end)-start
+def distance_m(samples):
+    d=0.0
+    for a,b in zip(samples,samples[1:]):
+        d+=(kmh_ms(a["speed"])+kmh_ms(b["speed"]))/2.0*max(0.0,b["t"]-a["t"])
+    return d
+def time_to_distance(samples,target_m):
+    """Seconds from first movement to cover target_m, plus trap speed."""
+    if not samples: return (None,None)
+    # find movement start like launch_time
+    start=None; si=0
+    for i,s in enumerate(samples):
+        if s["speed"]>3: start=s["t"]; si=i; break
+    if start is None: return (None,None)
+    d=0.0
+    for a,b in zip(samples[si:],samples[si+1:]):
+        seg=(kmh_ms(a["speed"])+kmh_ms(b["speed"]))/2.0*max(0.0,b["t"]-a["t"])
+        if d+seg>=target_m:
+            frac=(target_m-d)/seg if seg else 0.0
+            t=a["t"]+frac*(b["t"]-a["t"])
+            trap=a["speed"]+frac*(b["speed"]-a["speed"])
+            return (t-start,trap)
+        d+=seg
+    return (None,None)
+def dyno_curve(samples,bin_rpm=250):
+    """Max wheel kW / engine Nm per RPM bin (full-throttle samples only)
+    -> sorted [(rpm,kw_wheel,nm_engine), ...] classic dyno curve."""
+    bins={}
+    for s in samples:
+        rpm=s.get("rpm") or 0; kw=s.get("kw") or 0
+        thr=s.get("throttle")
+        if rpm<1000 or kw<=0: continue
+        if thr is not None and thr<70: continue
+        key=int(rpm//bin_rpm)*bin_rpm+bin_rpm//2
+        nm=s.get("nm") or 0
+        if key not in bins or kw>bins[key][0]: bins[key]=(kw,max(nm,bins.get(key,(0,0))[1]))
+        elif nm>bins[key][1]: bins[key]=(bins[key][0],nm)
+    return [(r,bins[r][0],bins[r][1]) for r in sorted(bins)]
+def dyno_summary(samples,mass_kg):
+    """Peak power/torque + timers from recorded samples."""
+    out={"mass":mass_kg,"samples":len(samples),
+         "t_0_60":launch_time(samples,60),"t_0_100":launch_time(samples,100),
+         "t_80_120":split_time(samples,80,120),
+         "distance":distance_m(samples),
+         "peak_kw_wheel":0.0,"peak_kw_engine":0.0,"peak_rpm":0,
+         "peak_nm":0.0,"peak_nm_rpm":0,"peak_maf_kw":0.0,"top_speed":0.0}
+    q,trap=time_to_distance(samples,402.336)  # quarter mile
+    out["t_quarter"]=q; out["trap_kmh"]=trap
+    for s in samples:
+        out["top_speed"]=max(out["top_speed"],s.get("speed") or 0)
+        thr=s.get("throttle")
+        if thr is not None and thr<70: continue
+        kw=s.get("kw") or 0
+        if kw>out["peak_kw_wheel"]:
+            out["peak_kw_wheel"]=kw; out["peak_rpm"]=s.get("rpm") or 0
+        nm=s.get("nm") or 0
+        if nm>out["peak_nm"]:
+            out["peak_nm"]=nm; out["peak_nm_rpm"]=s.get("rpm") or 0
+        out["peak_maf_kw"]=max(out["peak_maf_kw"],maf_power_kw(s.get("maf")))
+    out["peak_kw_engine"]=engine_power_kw(out["peak_kw_wheel"])
+    return out
+def fmt_t(v):
+    return "%.2f s"%v if v is not None else "--"
+
+class DynoWindow(Gtk.Window):
+    """DYNO RUN + 0-100 / quarter-mile timer. Polls RPM/speed/throttle/MAF
+    fast (live table paused), virtual-dyno power/torque from speed change.
+    Passenger operates it - driver watches the road. Estimate only."""
+    def __init__(s,app,mode="dyno"):
+        super().__init__(title="ANONYMOUS OBD2 DYNO RUN")
+        s.app=app;s.mode=mode;s.closed=False;s.recording=False
+        s.samples=[];s.live_buf=[];s.preset_i=0;s.mass=DYNO_PRESETS[0][1]
+        s.cur={"rpm":0,"speed":0,"throttle":None,"maf":None,"kw":0.0,"nm":0.0}
+        s.load_cfg()
+        s.set_decorated(False);s.fullscreen();s.set_keep_above(True)
+        box=Gtk.Box(orientation=1,spacing=6);s.add(box)
+        title=Gtk.Label()
+        title.set_markup("<span size='26000' weight='bold' color='#ffd60a'>DYNO RUN  •  POWER / TORQUE  •  0-100  •  1/4 MILE</span>")
+        box.pack_start(title,False,False,4)
+        s.status=Gtk.Label(label="Passenger works the laptop, driver watches the road. Private road / track, obey the limit. Power is an estimate from speed + mass.")
+        s.status.set_line_wrap(True);box.pack_start(s.status,False,False,2)
+        grid=Gtk.Grid();grid.set_column_spacing(10);grid.set_row_spacing(4)
+        grid.set_column_homogeneous(True);box.pack_start(grid,False,False,2)
+        s.read={}
+        for i,(key,label) in enumerate([("speed","SPEED km/h"),("rpm","RPM"),
+                ("kw","POWER wheel"),("eng","ENGINE est"),("nm","TORQUE est"),("thr","THROTTLE")]):
+            cell=Gtk.Box(orientation=1,spacing=0)
+            cap=Gtk.Label();cap.set_markup("<span size='12000' color='#19c37d'>%s</span>"%label)
+            val=Gtk.Label();val.set_markup("<span size='32000' weight='bold'>--</span>")
+            cell.pack_start(cap,False,False,0);cell.pack_start(val,False,False,0)
+            grid.attach(cell,i,0,1,1);s.read[key]=val
+        s.timers=Gtk.Label(label="0-60 --   0-100 --   80-120 --   1/4 mile --   distance 0 m   peak --")
+        s.timers.set_line_wrap(True);box.pack_start(s.timers,False,False,2)
+        s.graph=Gtk.DrawingArea();s.graph.set_size_request(640,300)
+        s.graph.connect("draw",s.draw_curve);box.pack_start(s.graph,True,True,0)
+        s.nav=[]
+        rows=[[("ARM RUN",s.toggle_arm),("RESET",s.reset),("SAVE RUN",s.save_run),("CLOSE",s.close_win)],
+              [("PRESET",s.cycle_preset),("MASS -50",lambda *_:s.bump_mass(-50)),
+               ("MASS +50",lambda *_:s.bump_mass(50))]]
+        for ri,row in enumerate(rows):
+            hb=Gtk.Box(spacing=6);box.pack_start(hb,False,False,2)
+            for ci,(label,fn) in enumerate(row):
+                b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+                if label=="ARM RUN": s.arm_btn=b
+                if label=="PRESET": s.preset_btn=b
+                s.nav.append((b,ri,ci));hb.pack_start(b,True,True,0)
+        s.update_preset_label()
+        s.connect("key-press-event",s.key)
+        for i,(wd,r,c) in enumerate(s.nav):
+            wd.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        s.show_all();s.fullscreen();s.present();s.idx=0;s.select(0)
+        if mode=="timer":
+            s.set_status("0-100 TIMER: stop, tap ARM RUN, then launch. Timer starts when the car moves. Passenger only.")
+        else:
+            s.set_status("DYNO: tap ARM RUN, then a full-throttle pull in one gear (or launch for 0-100). STOP at the end, SAVE RUN keeps it.")
+        if not app.elm:
+            s.set_status("Not connected - CLOSE, connect the dongle first (AUTO-DETECT), then DYNO RUN. Mass/preset can still be set here.")
+        threading.Thread(target=s._poll,daemon=True).start()
+    # --- config / mass ---
+    def cfg_path(s):
+        return os.path.expanduser("~/.config/anonymous-obd2/dyno.json")
+    def load_cfg(s):
+        try:
+            d=json.load(open(s.cfg_path()))
+            s.mass=int(d.get("mass",s.mass));s.preset_i=int(d.get("preset",0))%len(DYNO_PRESETS)
+        except Exception: pass
+    def save_cfg(s):
+        try:
+            os.makedirs(os.path.dirname(s.cfg_path()),exist_ok=True)
+            json.dump({"mass":s.mass,"preset":s.preset_i},open(s.cfg_path(),"w"))
+        except Exception: pass
+    def update_preset_label(s):
+        s.preset_btn.set_label("PRESET: %s %d kg"%(DYNO_PRESETS[s.preset_i][0],s.mass))
+    def cycle_preset(s,*_):
+        s.preset_i=(s.preset_i+1)%len(DYNO_PRESETS)
+        s.mass=DYNO_PRESETS[s.preset_i][1];s.update_preset_label();s.save_cfg()
+        s.set_status("Mass %d kg (%s, car + driver + fuel). Heavier mass = higher power estimate."%(s.mass,DYNO_PRESETS[s.preset_i][0]))
+    def bump_mass(s,delta):
+        s.mass=max(600,min(3500,s.mass+delta));s.preset_i=2
+        s.update_preset_label();s.save_cfg()
+        s.set_status("Mass %d kg (car + driver + fuel)." % s.mass)
+    def set_status(s,m):
+        GLib.idle_add(lambda:(s.status.set_text(str(m)),False)[1])
+    # --- nav / keys ---
+    def select(s,i,focus=True):
+        s.idx=i%len(s.nav)
+        for j,(wd,r,c) in enumerate(s.nav):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+        if focus: s.nav[s.idx][0].grab_focus()
+    def key(s,w,e):
+        if getattr(s,"dyno",None) is not None:
+            return True  # dyno window owns keys while open
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        if k in (Gdk.KEY_BackSpace,Gdk.KEY_Escape): s.close_win();return True
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9): s.iconify();return True
+        if k in (Gdk.KEY_a,Gdk.KEY_A): s.toggle_arm();return True
+        if k in (Gdk.KEY_r,Gdk.KEY_R): s.reset();return True
+        if k in (Gdk.KEY_s,Gdk.KEY_S): s.save_run();return True
+        if k in (Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            foc=s.get_focus()
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc: s.idx=i;break
+            rows={}
+            for i,(wd,r,c) in enumerate(s.nav): rows.setdefault(r,[]).append(i)
+            for r in rows: rows[r].sort(key=lambda i:s.nav[i][2])
+            r,c=s.nav[s.idx][1],s.nav[s.idx][2];row=rows[r];pos=row.index(s.idx)
+            if k in (Gdk.KEY_Right,Gdk.KEY_Tab): nxt=row[(pos+1)%len(row)]
+            elif k in (Gdk.KEY_Left,Gdk.KEY_ISO_Left_Tab): nxt=row[(pos-1)%len(row)]
+            else:
+                other=rows[sorted(rows)[(sorted(rows).index(r)+(1 if k==Gdk.KEY_Down else -1))%len(rows)]]
+                nxt=min(other,key=lambda i:abs(s.nav[i][2]-c))
+            s.select(nxt);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            foc=s.get_focus()
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc: s.idx=i;break
+            s.nav[s.idx][0].emit("clicked");return True
+        return False
+    # --- run control ---
+    def toggle_arm(s,*_):
+        if not s.recording and not s.app.elm:
+            s.set_status("Connect the dongle first - CLOSE, AUTO-DETECT, Connect, then DYNO RUN.");return
+        s.recording=not s.recording
+        s.arm_btn.set_label("STOP RUN" if s.recording else "ARM RUN")
+        if s.recording:
+            s.samples=[];s.live_buf=[]
+            s.set_status("ARMED / RECORDING - launch for 0-100, or full-throttle pull in one gear for power. Tap STOP RUN at the end.")
+            s.app.log("Dyno run armed, mass %d kg."%s.mass)
+        else:
+            summ=dyno_summary(s.samples,s.mass)
+            s.set_status("STOPPED. Peak %.0f kW wheel / %.0f kW engine est, %.0f Nm, 0-100 %s, 1/4 mile %s. SAVE RUN keeps it."%(
+                summ["peak_kw_wheel"],summ["peak_kw_engine"],summ["peak_nm"],
+                fmt_t(summ["t_0_100"]),fmt_t(summ["t_quarter"])))
+            s.app.log("Dyno stopped: peak %.0f kW wheel (%.0f hp), %.0f Nm @ %.0f rpm, 0-100 %s, 80-120 %s, 1/4 mile %s @ %s km/h."%(
+                summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_nm"],summ["peak_nm_rpm"],
+                fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"]),fmt_t(summ["t_quarter"]),
+                ("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--"))
+            s.refresh()
+    def reset(s,*_):
+        s.samples=[];s.live_buf=[];s.refresh()
+        s.set_status("Reset. ARM RUN when ready.")
+    def save_run(s,*_):
+        if not s.samples:
+            s.set_status("Nothing recorded yet - ARM RUN and do a pull / launch first.");return
+        d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+        stamp=time.strftime("%Y%m%d-%H%M%S")
+        csv_fn=os.path.join(d,"dyno-%s.csv"%stamp)
+        txt_fn=os.path.join(d,"dyno-%s.txt"%stamp)
+        summ=dyno_summary(s.samples,s.mass)
+        try:
+            with open(csv_fn,"w",newline="") as f:
+                wr=csv.writer(f)
+                wr.writerow(["t_s","rpm","speed_kmh","throttle_pct","maf_g_s","kw_wheel","kw_engine_est","nm_engine_est"])
+                t0=s.samples[0]["t"]
+                for sm in s.samples:
+                    wr.writerow(["%.2f"%(sm["t"]-t0),sm.get("rpm") or "",sm.get("speed") or "",
+                                 sm.get("throttle") if sm.get("throttle") is not None else "",
+                                 sm.get("maf") if sm.get("maf") is not None else "",
+                                 "%.1f"%(sm.get("kw") or 0),"%.1f"%engine_power_kw(sm.get("kw") or 0),
+                                 "%.0f"%(sm.get("nm") or 0)])
+            v=s.app.vehicle or {}
+            lines=["ANONYMOUS OBD2 DYNO RUN (virtual dyno estimate, not a certified dyno)",
+                   "Vehicle: %s %s %s"%(v.get("year",""),v.get("make",""),v.get("model","")),
+                   "Mass used: %d kg (car + driver + fuel)"%s.mass,
+                   "Peak wheel power: %.0f kW (%.0f hp) @ %.0f rpm"%(summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_rpm"]),
+                   "Peak engine power est (15%% drivetrain loss): %.0f kW (%.0f hp)"%(summ["peak_kw_engine"],summ["peak_kw_engine"]*1.341),
+                   "Peak torque est: %.0f Nm @ %.0f rpm"%(summ["peak_nm"],summ["peak_nm_rpm"]),
+                   "MAF airflow power cross-check: %.0f kW engine est"%summ["peak_maf_kw"],
+                   "0-60 km/h: %s   0-100 km/h: %s   80-120 km/h: %s"%(fmt_t(summ["t_0_60"]),fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"])),
+                   "1/4 mile: %s @ %s km/h   Top speed in run: %.0f km/h   Distance: %.0f m"%(
+                       fmt_t(summ["t_quarter"]),("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--",
+                       summ["top_speed"],summ["distance"]),
+                   "Curve (rpm: wheel kW / Nm): "+(", ".join("%d: %.0f/%.0f"%(r,kw,nm) for r,kw,nm in dyno_curve(s.samples)) or "none"),
+                   "CSV: "+csv_fn]
+            open(txt_fn,"w").write("\n".join(lines)+"\n")
+            s.app.advanced["dyno"]="\n".join(lines)
+            s.set_status("Saved "+txt_fn+" and CSV. Peak %.0f kW wheel, 0-100 %s."%(summ["peak_kw_wheel"],fmt_t(summ["t_0_100"])))
+            s.app.log("Dyno run saved: "+txt_fn)
+        except Exception as e:
+            s.set_status("Save failed: %s"%e)
+    def close_win(s,*_):
+        s.closed=True;s.recording=False
+        try: s.destroy()
+        except Exception: pass
+        try:
+            s.app.dyno=None;s.app.present();s.app.select(s.app.idx)
+        except Exception: pass
+    # --- polling ---
+    def _poll(s):
+        cycle=0
+        while not s.closed:
+            elm=s.app.elm
+            if not elm:
+                time.sleep(0.4);continue
+            try:
+                rpm=pid_value(elm.cmd("010C",0.9),0x0C)
+                speed=pid_value(elm.cmd("010D",0.9),0x0D)
+                thr=pid_value(elm.cmd("0111",0.9),0x11)
+                maf=None
+                if cycle%2==0: maf=pid_value(elm.cmd("0110",0.9),0x10)
+                cycle+=1
+                if speed is None and rpm is None:
+                    time.sleep(0.2);continue
+                now=time.time()
+                speed=float(speed or 0);rpm=float(rpm or 0)
+                s.live_buf.append((now,speed))
+                s.live_buf=[x for x in s.live_buf if now-x[0]<=2.5]
+                # power from speed change over ~1 s window (integer km/h
+                # PID is too coarse sample-to-sample)
+                kw=0.0
+                old=None
+                for t0,v0 in s.live_buf:
+                    if now-t0>=0.8: old=(t0,v0)
+                if old and now-old[0]>=0.5:
+                    kw=wheel_power_kw(s.mass,old[1],speed,now-old[0])
+                    kw=max(0.0,min(700.0,kw))
+                nm=torque_nm(engine_power_kw(kw),rpm)
+                s.cur={"rpm":rpm,"speed":speed,"throttle":thr,"maf":maf,"kw":kw,"nm":nm}
+                if s.recording:
+                    s.samples.append({"t":now,"rpm":rpm,"speed":speed,
+                                      "throttle":thr,"maf":maf,"kw":kw,"nm":nm})
+                GLib.idle_add(s.refresh)
+            except Exception:
+                time.sleep(0.3)
+    def refresh(s):
+        c=s.cur
+        def big(key,text):
+            s.read[key].set_markup("<span size='32000' weight='bold'>%s</span>"%text)
+        big("speed","%.0f"%c["speed"]);big("rpm","%.0f"%c["rpm"])
+        big("kw","%.0f kW"%c["kw"]);big("eng","%.0f kW"%engine_power_kw(c["kw"]))
+        big("nm","%.0f Nm"%c["nm"])
+        big("thr",("%.0f%%"%c["throttle"]) if c["throttle"] is not None else "--")
+        if s.samples:
+            summ=dyno_summary(s.samples,s.mass)
+            s.timers.set_text("0-60 %s   0-100 %s   80-120 %s   1/4 mile %s @ %s km/h   distance %.0f m   PEAK %.0f kW wheel / %.0f Nm"%(
+                fmt_t(summ["t_0_60"]),fmt_t(summ["t_0_100"]),fmt_t(summ["t_80_120"]),
+                fmt_t(summ["t_quarter"]),("%.0f"%summ["trap_kmh"]) if summ["trap_kmh"] else "--",
+                summ["distance"],summ["peak_kw_wheel"],summ["peak_nm"]))
+        s.graph.queue_draw()
+        return False
+    def draw_curve(s,widget,cr):
+        w=widget.get_allocated_width();h=widget.get_allocated_height()
+        cr.set_source_rgb(0.02,0.06,0.04);cr.paint()
+        cr.set_source_rgb(0.1,0.76,0.49);cr.set_line_width(1)
+        for i in range(1,4):
+            cr.move_to(0,h*i/4);cr.line_to(w,h*i/4);cr.stroke()
+            cr.move_to(w*i/4,0);cr.line_to(w*i/4,h);cr.stroke()
+        cr.set_source_rgb(0.85,1,0.9);cr.select_font_face("Sans",0,1);cr.set_font_size(15)
+        curve=dyno_curve(s.samples)
+        if len(curve)<2:
+            cr.move_to(12,24)
+            cr.show_text("DYNO CURVE: power (yellow) + torque (green) vs RPM - ARM RUN, full-throttle pull")
+            return False
+        rmin=min(r for r,_,_ in curve);rmax=max(r for r,_,_ in curve)
+        kmax=max(kw for _,kw,_ in curve)*1.15 or 1
+        nmax=max(nm for _,_,nm in curve)*1.15 or 1
+        def xy(rpm,val,vmax):
+            x=50+(w-70)*(rpm-rmin)/max(1,(rmax-rmin))
+            y=h-30-(h-60)*val/vmax
+            return x,y
+        for idx,vmax,rgb in ((1,kmax,(1,0.84,0.04)),(2,nmax,(0.1,0.9,0.5))):
+            cr.set_source_rgb(*rgb);cr.set_line_width(3)
+            for i,pt in enumerate(curve):
+                x,y=xy(pt[0],pt[idx],vmax)
+                if i==0: cr.move_to(x,y)
+                else: cr.line_to(x,y)
+            cr.stroke()
+            for pt in curve:
+                x,y=xy(pt[0],pt[idx],vmax)
+                cr.arc(x,y,4,0,6.283);cr.fill()
+        cr.set_source_rgb(0.85,1,0.9);cr.set_font_size(14)
+        cr.move_to(10,18)
+        cr.show_text("POWER kW wheel (yellow, max %.0f)   TORQUE Nm est (green, max %.0f)   RPM %d-%d"%(
+            kmax/1.15,nmax/1.15,rmin,rmax))
+        cr.move_to(50,h-8);cr.show_text("%d rpm"%rmin)
+        cr.move_to(max(50,w-110),h-8);cr.show_text("%d rpm"%rmax)
+        return False
+
+
+def baud_const(b):
+    return getattr(termios,"B%d"%b,termios.B38400) if termios else 0
+
+class SerialT:
+    def __init__(s,port,baud=38400):
+        s.port=port;s.baud=baud
+        s.fd=os.open(port,os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+        if termios:
+            a=termios.tcgetattr(s.fd); tty.setraw(s.fd)
+            sp=baud_const(baud); a[4]=sp;a[5]=sp
+            a[2]=a[2]|termios.CLOCAL|termios.CREAD
+            a[2]=a[2]&~termios.PARENB&~termios.CSTOPB&~termios.CSIZE|termios.CS8
+            termios.tcsetattr(s.fd,termios.TCSANOW,a); termios.tcflush(s.fd,termios.TCIOFLUSH)
+    def write(s,d): os.write(s.fd,d)
+    def read(s,t=2.0):
+        end=time.time()+t;out=b""
+        while time.time()<end:
+            try:
+                c=os.read(s.fd,4096)
+                if c:
+                    out+=c
+                    if b">" in out: break
+            except BlockingIOError: time.sleep(0.03)
+            except OSError: break
+        return out.decode(errors="ignore")
+    def close(s):
+        try: os.close(s.fd)
+        except Exception: pass
+
+class TcpT:
+    def __init__(s,host,port):
+        s.sock=socket.create_connection((host,port),timeout=3);s.sock.settimeout(0.2)
+    def write(s,d): s.sock.sendall(d)
+    def read(s,t=2.0):
+        end=time.time()+t;out=b""
+        while time.time()<end:
+            try:
+                c=s.sock.recv(4096)
+                if c:
+                    out+=c
+                    if b">" in out: break
+            except socket.timeout: pass
+            except OSError: break
+        return out.decode(errors="ignore")
+    def close(s):
+        try: s.sock.close()
+        except Exception: pass
+
+class BleT:
+    """BLE ELM (FFF0/FFE0 style) via bleak when installed."""
+    def __init__(s,addr):
+        import asyncio
+        from bleak import BleakClient
+        s.asyncio=asyncio;s.loop=asyncio.new_event_loop();s.buf=b"";s.addr=addr
+        async def setup():
+            s.client=BleakClient(addr); await s.client.connect()
+            s.wchar=None;s.rchar=None
+            for svc in s.client.services:
+                for ch in svc.characteristics:
+                    u=ch.uuid.lower()
+                    if "write" in ch.properties and s.wchar is None: s.wchar=ch.uuid
+                    if ("notify" in ch.properties or "read" in ch.properties) and s.rchar is None: s.rchar=ch.uuid
+                    if u.endswith("fff2") or u.endswith("ffe1"): s.wchar=ch.uuid
+                    if u.endswith("fff1") or u.endswith("ffe1"): s.rchar=ch.uuid
+            if s.rchar:
+                try: await s.client.start_notify(s.rchar,lambda h,d: setattr(s,"buf",s.buf+bytes(d)))
+                except Exception: pass
+        s.loop.run_until_complete(setup())
+        if not s.wchar: raise RuntimeError("BLE dongle found but no writable characteristic")
+    def write(s,d):
+        s.loop.run_until_complete(s.client.write_gatt_char(s.wchar,d,response=False))
+    def read(s,t=2.0):
+        end=time.time()+t
+        while time.time()<end and b">" not in s.buf:
+            s.loop.run_until_complete(s.asyncio.sleep(0.05))
+        out=s.buf.decode(errors="ignore");s.buf=b"";return out
+    def close(s):
+        try: s.loop.run_until_complete(s.client.disconnect())
+        except Exception: pass
+
+class Elm:
+    def __init__(s,t): s.t=t;s.lock=threading.Lock()
+    def cmd(s,c,wait=2.0):
+        with s.lock:
+            s.t.write((c+"\r").encode()); return s.t.read(wait)
+    def init(s,proto):
+        r=s.cmd("ATZ",3); s.cmd("ATE0");s.cmd("ATL0");s.cmd("ATS0");s.cmd("ATH0")
+        s.cmd("ATSP"+proto,3); return r
+    def close(s): s.t.close()
+
+def probe_serial(port):
+    for b in BAUDS:
+        try:
+            t=SerialT(port,b); t.write(b"ATZ\r"); r=t.read(1.6)
+            if any(k in r.upper() for k in ("ELM","OBD",">","V1.","V2.")):
+                return (port,b,r.strip().splitlines()[-1] if r.strip() else "ELM")
+            t.close()
+        except Exception: continue
+    return None
+
+def usb_ports():
+    ports=[]
+    for pat in ("/dev/serial/by-id/*","/dev/ttyUSB*","/dev/ttyACM*","/dev/rfcomm*","/dev/ttyAMA*"):
+        for p in sorted(glob.glob(pat)):
+            rp=os.path.realpath(p)
+            if rp not in ports and os.access(rp,os.R_OK|os.W_OK): ports.append(rp)
+            elif rp not in ports: ports.append(rp)  # still list; connect error will explain perms
+    return ports
+
+
+def bt_wake():
+    try:
+        subprocess.run([os.path.expanduser("~/.local/bin/anonymous-obd2-bluetooth")],
+                       timeout=25, capture_output=True)
+    except Exception:
+        pass
+    try:
+        subprocess.run(["rfkill","unblock","bluetooth"],timeout=3,capture_output=True)
+        subprocess.run(["bluetoothctl","power","on"],timeout=5,capture_output=True)
+    except Exception:
+        pass
+
+def bt_adapter_ok():
+    try:
+        out = subprocess.run(["bluetoothctl","show"],timeout=5,capture_output=True,text=True).stdout
+        return ("Controller" in out), ("Powered: yes" in out), out.strip().splitlines()[:3]
+    except Exception as e:
+        return False, False, [str(e)]
+
+BT_MAC_FILE=os.path.expanduser("~/.config/anonymous-obd2/bluetooth-dongle.txt")
+def remembered_mac():
+    try:
+        m=open(BT_MAC_FILE).read().strip().upper()
+        return m if re.fullmatch(r"[0-9A-F:]{17}",m) else None
+    except Exception:
+        return None
+def remember_mac(mac):
+    try:
+        os.makedirs(os.path.dirname(BT_MAC_FILE),exist_ok=True)
+        open(BT_MAC_FILE,"w").write(mac.upper()+"\n")
+    except Exception:
+        pass
+def clean_bt_name(mac,name):
+    name=(name or "").strip()
+    if not name or name.upper()==mac.upper() or name.upper()==mac.upper().replace(":","-"):
+        return "unnamed"
+    return name
+def parse_bt_lines(out,devs):
+    for line in (out or "").splitlines():
+        line=re.sub(r"\x1b\[[0-9;]*m","",line)
+        m=re.search(r"Device\s+([0-9A-F:]{17})\s+(.*)",line.strip(),re.I) or \
+          re.match(r"\s*([0-9A-F:]{17})\s+(.*)",line,re.I)
+        if m:
+            mac=m.group(1).upper(); name=clean_bt_name(mac,m.group(2))
+            if mac not in devs or (devs[mac]=="unnamed" and name!="unnamed"):
+                devs[mac]=name
+    return devs
+def bt_devices(scan=True, log=None, rounds=2, seconds=12):
+    devs={}
+    bt_wake()
+    have, powered, info = bt_adapter_ok()
+    if log:
+        log("Bluetooth adapter: %s powered: %s" % ("found" if have else "NOT FOUND", "yes" if powered else "no"))
+    if scan and have:
+        for rnd in range(1,rounds+1):
+            if log: log("Scanning classic Bluetooth (BR/EDR) round %d/%d, %ds - dongle light flashing, ignition ON, phone Bluetooth OFF..."%(rnd,rounds,seconds))
+            # bredr transport first (classic ELM327); plain scan fallback.
+            for args in (["bluetoothctl","--timeout",str(seconds),"scan","bredr"],
+                         ["bluetoothctl","--timeout",str(seconds),"scan","on"]):
+                try:
+                    o=subprocess.run(args,timeout=seconds+8,capture_output=True,text=True)
+                    parse_bt_lines(o.stdout+o.stderr,devs)
+                    if "Invalid" not in (o.stdout+o.stderr) and "unknown" not in (o.stdout+o.stderr).lower():
+                        break
+                except Exception as e:
+                    if log: log("scan error: %s"%e)
+            try:
+                o=subprocess.run(["bluetoothctl","devices"],timeout=5,capture_output=True,text=True)
+                parse_bt_lines(o.stdout,devs)
+            except Exception:
+                pass
+            if log: log("Round %d seen so far: %d device(s)"%(rnd,len(devs)))
+            if any(looks_obd(n) for n in devs.values()):
+                break
+        try:
+            o=subprocess.run(["hcitool","scan","--length","8"],timeout=20,capture_output=True,text=True)
+            parse_bt_lines(o.stdout,devs)
+        except Exception:
+            pass
+    else:
+        try:
+            o=subprocess.run(["bluetoothctl","devices"],timeout=5,capture_output=True,text=True)
+            parse_bt_lines(o.stdout,devs)
+        except Exception:
+            pass
+    out=sorted(devs.items())
+    if log:
+        if out:
+            for mac,name in out: log("Seen: %s  %s"%(name,mac))
+        else:
+            log("Bluetooth devices seen: none")
+    return out
+
+def looks_obd(name):
+    return any(k in (name or "").upper() for k in ("OBD","ELM","HH","V-LINK","VLINK","VGATE","ICAR","OBDLINK",
+        "KONNWEI","SCAN","DIAG","CARISTA","FIXD","LELINK","VEEPEAK","BAFX","PANLONG","ANCEL","XTOOL","VIDENT","OBDII"))
+def rank_candidates(devs,remembered=None):
+    def score(d):
+        mac,name=d
+        if remembered and mac.upper()==remembered.upper(): return 0
+        if looks_obd(name): return 1
+        if name=="unnamed": return 2
+        return 3
+    return sorted(devs,key=lambda d:(score(d),d[1].upper(),d[0]))
+
+# ---------- vehicle catalogue (legal generic, no proprietary maker data) ----------
+def load_vehicles():
+    paths=[os.path.expanduser("~/.local/share/anonymous-obd2/vehicles.json"),
+           "/usr/share/anonymous-obd2/vehicles.json",
+           os.path.join(os.path.dirname(os.path.abspath(__file__)),"vehicles-1.1.8.json")]
+    for fp in paths:
+        try:
+            d=json.load(open(fp))
+            if d.get("makes"): return d
+        except Exception: pass
+    return {"makes":{"Holden":{"protocol_hint":"Auto first.","models":[{"model":"Commodore","from":1978,"to":2020}]},
+                     "Toyota":{"protocol_hint":"Auto first.","models":[{"model":"Corolla","from":1966,"to":2027}]}}}
+VEHICLES=load_vehicles()
+def proto_for(make,year):
+    """Return (index into PROTOS, note). Auto is always safe; this is only a hint."""
+    m=(make or "").lower()
+    try: y=int(year)
+    except Exception: y=0
+    if y and y<1996: return 0,"Pre-1996: may not be OBD2 at all - maker connector/tool may be needed. Trying Auto."
+    if any(x in m for x in ("hino","fuso","scania","volvo trucks","man","daf","iveco","kenworth","freightliner","peterbilt","mack","international","ud trucks")):
+        return 10,"Heavy truck hint: SAE J1939. If no reply, switch protocol to 0 Auto and retry."
+    if y and y<2004:
+        if any(x in m for x in ("holden","chevrolet","gmc","cadillac","dodge","jeep","chrysler")):
+            return 2,"Hint J1850 VPW (GM/Mopar era). Clone dongles often lack VPW - hardware limit. Auto also worth a try."
+        if "ford" in m: return 1,"Hint J1850 PWM (Ford era). Auto also worth a try."
+        if any(x in m for x in ("volkswagen","audi","skoda","seat","porsche","bmw","mercedes","peugeot","citroen","renault","fiat","alfa","volvo","opel","vauxhall")):
+            return 5,"Hint KWP fast (Euro era). Auto also worth a try."
+        return 3,"Hint ISO 9141-2 (Jap/Korean era). Auto also worth a try."
+    if y and y<2008: return 0,"2004-2007 changeover years: Auto (CAN/KWP both possible)."
+    return 6,"Hint CAN 11/500 (2008+ standard). Auto also works."
+
+def apply_typing(text,pos,ch):
+    pos=max(0,min(pos,len(text))); return text[:pos]+ch+text[pos:],pos+len(ch)
+def apply_backspace(text,pos):
+    pos=max(0,min(pos,len(text)))
+    if pos==0: return text,0
+    return text[:pos-1]+text[pos:],pos-1
+
+class VehiclePicker(Gtk.Window):
+    """Type make/model, pick year, system lists models for that make+year. Fullscreen, keys work."""
+    def __init__(s,app):
+        super().__init__(title="ANONYMOUS OBD2 - Pick Vehicle")
+        s.app=app;app.picker=s;s.typing=0;s._setting=False;s.set_decorated(False);s.fullscreen();s.set_transient_for(app);s.set_modal(True);s.set_keep_above(True)
+        box=Gtk.Box(orientation=1,spacing=8);box.set_border_width(16);s.add(box)
+        total=sum(len(v.get("models",[])) for v in VEHICLES["makes"].values())
+        box.pack_start(Gtk.Label(label="SCAN BY VEHICLE  -  type make / model, pick year  (%d makes, %d models in catalogue)"%(len(VEHICLES["makes"]),total)),False,False,2)
+        row=Gtk.Box(spacing=8);box.pack_start(row,False,False,2)
+        row.pack_start(Gtk.Label(label="MAKE:"),False,False,0)
+        s.make_e=Gtk.Entry();s.make_e.set_placeholder_text("type make e.g. Holden / Toyota / Ford")
+        s.make_e.connect("changed",lambda *_:None if s._setting else s.refresh());row.pack_start(s.make_e,True,True,0)
+        row.pack_start(Gtk.Label(label="YEAR:"),False,False,0)
+        s.year_c=Gtk.ComboBoxText();s.year_c.append_text("Any year")
+        for y in range(2027,1979,-1): s.year_c.append_text(str(y))
+        s.year_c.set_active(0);s.year_c.connect("changed",lambda *_:s.refresh());row.pack_start(s.year_c,False,False,0)
+        row.pack_start(Gtk.Label(label="MODEL:"),False,False,0)
+        s.model_e=Gtk.Entry();s.model_e.set_placeholder_text("type model e.g. Commodore / Tiida / Hilux")
+        s.model_e.connect("changed",lambda *_:None if s._setting else s.refresh_models());row.pack_start(s.model_e,True,True,0)
+        panes=Gtk.Box(spacing=8);box.pack_start(panes,True,True,0)
+        s.make_store=Gtk.ListStore(str);s.make_tv=Gtk.TreeView(model=s.make_store)
+        s.make_tv.append_column(Gtk.TreeViewColumn("Make",Gtk.CellRendererText(),text=0))
+        s.make_tv.get_selection().connect("changed",s.on_make)
+        sw=Gtk.ScrolledWindow();sw.add(s.make_tv);panes.pack_start(sw,True,True,0)
+        s.model_store=Gtk.ListStore(str,str);s.model_tv=Gtk.TreeView(model=s.model_store)
+        s.model_tv.append_column(Gtk.TreeViewColumn("Model",Gtk.CellRendererText(),text=0))
+        s.model_tv.append_column(Gtk.TreeViewColumn("Years",Gtk.CellRendererText(),text=1))
+        s.model_tv.get_selection().connect("changed",s.on_model)
+        s.model_tv.connect("row-activated",lambda *_:s.scan())
+        sw2=Gtk.ScrolledWindow();sw2.add(s.model_tv);panes.pack_start(sw2,True,True,0)
+        s.detail=Gtk.Label(label="Pick a make, then a model. Not listed? Type it in and tap SCAN TYPED VEHICLE - it gets saved.")
+        s.detail.set_line_wrap(True);box.pack_start(s.detail,False,False,2)
+        brow=Gtk.Box(spacing=8);box.pack_start(brow,False,False,2)
+        s.buttons=[]
+        for label,fn in [("SCAN THIS VEHICLE",lambda *_:s.scan()),("SCAN TYPED VEHICLE",lambda *_:s.scan(typed=True)),
+                         ("PREVIOUS VEHICLE",lambda *_:s.previous()),("BACK",lambda *_:s.close())]:
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.buttons.append(b);brow.pack_start(b,True,True,0)
+        s.typeline=Gtk.Label(label="Typing in: MAKE");box.pack_start(s.typeline,False,False,0)
+        box.pack_start(Gtk.Label(label="Type make/model  -  Arrows move  -  Enter select/scan  -  Backspace back (empty box)  -  Esc back  -  Super desktop"),False,False,0)
+        s.focusables=[s.make_e,s.year_c,s.model_e,s.make_tv,s.model_tv]+s.buttons
+        for i,wd in enumerate(s.focusables):
+            wd.set_can_focus(True)
+            for sub in [wd]+(wd.get_children() if isinstance(wd,Gtk.Container) else []):
+                sub.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            if isinstance(wd,Gtk.Button):
+                wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        for i,ent in ((0,s.make_e),(2,s.model_e)):
+            ent.connect("button-press-event",lambda w,e,i=i:(s.select(i),False)[1])
+        s.connect("key-press-event",s.key);s.refresh();s.show_all();s.fullscreen();s.present();s.idx=0;s.select(0)
+        for ms in (300,900,1800):
+            GLib.timeout_add(ms,lambda:(s.present(),s.select(s.idx),False)[2])
+    def year(s):
+        t=s.year_c.get_active_text() or "Any year"
+        return None if t=="Any year" else int(t)
+    def refresh(s):
+        q=s.make_e.get_text().strip().lower();y=s.year()
+        s.make_store.clear()
+        for make in sorted(VEHICLES["makes"]):
+            if q and q not in make.lower():
+                # also keep makes that have a matching model typed in model box
+                mq=s.model_e.get_text().strip().lower()
+                if not mq or not any(mq in m["model"].lower() for m in VEHICLES["makes"][make]["models"]): continue
+            s.make_store.append([make])
+        s.refresh_models()
+    def selected_make(s):
+        model,it=s.make_tv.get_selection().get_selected()
+        if it: return model[it][0]
+        q=s.make_e.get_text().strip()
+        for make in VEHICLES["makes"]:
+            if make.lower()==q.lower(): return make
+        return q or None
+    def on_make(s,*_):
+        make=s.selected_make()
+        if make and s.make_e.get_text()!=make:
+            s._setting=True;s.make_e.set_text(make);s.make_e.set_position(-1);s._setting=False
+        s.refresh_models()
+    def refresh_models(s):
+        make=s.selected_make();y=s.year();mq=s.model_e.get_text().strip().lower()
+        s.model_store.clear()
+        if not make or make not in VEHICLES["makes"]:
+            # search models across all makes when typing a model first
+            if mq:
+                for mk in sorted(VEHICLES["makes"]):
+                    for m in VEHICLES["makes"][mk]["models"]:
+                        if mq in m["model"].lower() and (not y or m["from"]<=y<=m["to"]):
+                            s.model_store.append(["%s %s"%(mk,m["model"]),"%d-%d"%(m["from"],m["to"])])
+            return
+        for m in VEHICLES["makes"][make]["models"]:
+            if y and not (m["from"]<=y<=m["to"]): continue
+            if mq and mq not in m["model"].lower(): continue
+            s.model_store.append([m["model"],"%d-%d"%(m["from"],m["to"])])
+    def on_model(s,*_):
+        model,it=s.model_tv.get_selection().get_selected()
+        if not it: return
+        make=s.selected_make();name=model[it][0];y=s.year() or ""
+        hint=VEHICLES["makes"].get(make,{}).get("protocol_hint","Auto first.") if make in VEHICLES["makes"] else ""
+        idx,note=proto_for(make,y or 0)
+        s.detail.set_text("%s %s %s  -  %s  %s"%(y,make or "",name,hint,note))
+    def chosen(s,typed=False):
+        y=s.year()
+        if typed:
+            make=s.make_e.get_text().strip() or "Custom"
+            model=s.model_e.get_text().strip() or "Vehicle"
+            return make,model,y
+        model,it=s.model_tv.get_selection().get_selected()
+        if it:
+            name=model[it][0];make=s.selected_make()
+            if make not in VEHICLES["makes"] and " " in name:
+                # cross-make search row "Make Model"
+                for mk in VEHICLES["makes"]:
+                    if name.startswith(mk+" "): return mk,name[len(mk)+1:],y
+            return make,name,y
+        return s.chosen(typed=True)
+    def previous(s):
+        try:
+            prev=json.load(open(os.path.expanduser("~/.config/anonymous-obd2/previous-vehicles.json")))
+            if prev:
+                v=prev[-1];s.make_e.set_text(v.get("make",""));s.model_e.set_text(v.get("model",""))
+                if v.get("year"):
+                    vals=[r[0] for r in s.year_c.get_model()]
+                    if str(v["year"]) in vals: s.year_c.set_active(vals.index(str(v["year"])))
+                s.detail.set_text("Previous: %s %s %s - tap SCAN THIS VEHICLE"%(v.get("year",""),v.get("make",""),v.get("model","")))
+                s.refresh();return
+        except Exception: pass
+        s.detail.set_text("No previous vehicle saved yet.")
+    def scan(s,typed=False):
+        make,model,y=s.chosen(typed)
+        if not make or not model:
+            s.detail.set_text("Type or pick a make and model first.");return
+        s.app.set_vehicle(make,model,y);s.close();s.app.scan_vehicle()
+    def select(s,i,focus=True):
+        s.idx=i%len(s.focusables)
+        if s.idx in (0,2): s.typing=s.idx
+        s.show_typing()
+        for j,wd in enumerate(s.focusables):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+            if isinstance(wd,Gtk.ComboBox):
+                ch=wd.get_child()
+                if ch:
+                    cctx=ch.get_style_context()
+                    if j==s.idx: cctx.add_class("sel")
+                    else: cctx.remove_class("sel")
+        if focus: s.focusables[s.idx].grab_focus()
+    def entry(s): return s.make_e if s.typing==0 else s.model_e
+    def show_typing(s):
+        try:
+            ent=s.entry();name="MAKE" if s.typing==0 else "MODEL"
+            s.typeline.set_text("Typing in: %s   '%s'   (click a box or arrow to it, then type)"%(name,ent.get_text()))
+        except Exception: pass
+    def type_char(s,ch):
+        ent=s.entry();text,pos=apply_typing(ent.get_text(),ent.get_position(),ch)
+        s._setting=True;ent.set_text(text);ent.set_position(pos);s._setting=False
+        if s.typing==0: s.refresh()
+        else: s.refresh_models()
+        s.show_typing()
+    def back_char(s):
+        ent=s.entry()
+        if not ent.get_text(): return False
+        text,pos=apply_backspace(ent.get_text(),ent.get_position())
+        s._setting=True;ent.set_text(text);ent.set_position(pos);s._setting=False
+        if s.typing==0: s.refresh()
+        else: s.refresh_models()
+        s.show_typing();return True
+    def close(s):
+        s.app.picker=None;s.destroy();s.app.present();s.app.fullscreen()
+        GLib.timeout_add(150,lambda:(s.app.select(s.app.idx),False)[1])
+    def key(s,w,e):
+        # Vehicle picker open but this window got the key (focus race):
+        # forward it so typing/arrows still land in the picker.
+        if getattr(s,"picker",None) is not None:
+            try: return s.picker.key(w,e)
+            except Exception: s.picker=None
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        foc=s.get_focus()
+        # sync with real focus, incl. combo child widgets
+        for i,wd in enumerate(s.focusables):
+            if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                s.idx=i;break
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9): s.iconify();return True
+        if k==Gdk.KEY_Escape: s.close();return True
+        if k==Gdk.KEY_BackSpace:
+            if s.back_char(): return True  # delete a letter from make/model
+            s.close();return True
+        if k in (Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            cur_wd=s.focusables[s.idx]
+            if isinstance(cur_wd,Gtk.TreeView) and k in (Gdk.KEY_Up,Gdk.KEY_Down):
+                return False  # move in the list, highlight stays on the list
+            if isinstance(foc,Gtk.Entry) and k in (Gdk.KEY_Left,Gdk.KEY_Right) and foc.get_text():
+                pos=foc.get_position()
+                if (k==Gdk.KEY_Left and pos>0) or (k==Gdk.KEY_Right and pos<len(foc.get_text())):
+                    return False  # move cursor in typed text; at the edge, arrows move on
+            step=1 if k in (Gdk.KEY_Down,Gdk.KEY_Right,Gdk.KEY_Tab) else -1
+            s.select(s.idx+step);return True
+        # TYPING: printable keys go into MAKE/MODEL even if Gtk focus is
+        # lost (button/list/behind-window had it) - this was the bug.
+        ch=getattr(e,"string","") or ""
+        if len(ch)==1 and ord(ch)>=32 and not (e.state&(Gdk.ModifierType.CONTROL_MASK|Gdk.ModifierType.MOD1_MASK)):
+            if ch==" " and s.idx not in (0,2):
+                pass  # space activates a selected button below
+            else:
+                if s.idx not in (0,2): s.select(s.typing)
+                s.type_char(ch);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            wd=s.focusables[s.idx]
+            if isinstance(wd,Gtk.Button): wd.emit("clicked");return True
+            if isinstance(wd,Gtk.ComboBox): wd.popup();return True
+            if k!=Gdk.KEY_space: s.scan();return True
+        return False
+
+class App(Gtk.Window):
+    def __init__(s):
+        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.7")
+        s.elm=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
+        s.history={};s.graph_pid='RPM';s.recording=False;s.record_file=None;s.supported=None;s.advanced={};s.dyno=None
+        css=Gtk.CssProvider();css.load_from_data(b"""
+        window{background:#050807} button{background:#102018;color:#eafff0;border:4px solid #19c37d;
+        border-radius:14px;font-size:17px;padding:12px} button:hover{background:#17402a}
+        entry,combobox{background:#0b1510;color:#eafff0;font-size:16px}
+        label{color:#d8ffe6;font-size:16px} textview{background:#07100b;color:#b9ffd2;font-size:15px}
+        treeview{background:#07100b;color:#eafff0;font-size:16px} button:focus,combobox:focus{background:#7a1010;border:4px solid #ffd60a}
+        button.sel,combobox.sel,entry.sel{background:#7a1010;border:4px solid #ffd60a;color:#ffffff}
+        button.sel label{color:#ffd60a} combobox.sel entry,combobox.sel button{background:#7a1010;color:#ffffff}
+        treeview.sel{background:#7a1010;color:#ffffff}
+        button.mainmenu{background:#8f1111;border:4px solid #ffd60a;color:#ffffff;font-size:20px;font-weight:bold}
+        button.mainmenu label{color:#ffffff}
+        button.mainmenu.sel{background:#c01616;border:4px solid #ffffff}""")
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,600)
+        s.set_decorated(False);s.fullscreen()
+        box=Gtk.Box(orientation=1,spacing=6);s.add(box)
+        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.7  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
+        box.pack_start(title,False,False,4)
+        s.nav=[]  # (widget,row,col)
+        r1=Gtk.Box(spacing=6);box.pack_start(r1,False,False,2)
+        mb=Gtk.Button(label="\u25c0 MAIN MENU");mb.connect("clicked",lambda *_:s.back_to_main())
+        mb.set_can_focus(True);mb.get_style_context().add_class("mainmenu")
+        mb.set_size_request(190,-1);s.nav.append((mb,0,0));r1.pack_start(mb,False,False,0)
+        s.port=Gtk.ComboBoxText();s.port.set_entry_text_column(0)
+        for p in usb_ports()+["tcp://192.168.0.10:35000"]: s.port.append_text(p)
+        s.port.set_active(0);s.port.set_can_focus(True);s.nav.append((s.port,0,1));r1.pack_start(s.port,True,True,0)
+        s.proto=Gtk.ComboBoxText()
+        for p in PROTOS: s.proto.append_text(p)
+        s.proto.set_active(0);s.proto.set_can_focus(True);s.nav.append((s.proto,0,2));r1.pack_start(s.proto,True,True,0)
+        for ci,(label,fn) in enumerate([("AUTO-DETECT",s.autodetect),("Connect",s.connect_dongle),("Bluetooth Pair",s.bt_pair)]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,0,3+ci));r1.pack_start(b,True,True,0)
+        r2=Gtk.Box(spacing=6);box.pack_start(r2,False,False,2)
+        for ci,(label,fn) in enumerate([("MAIN MENU",lambda *_:s.back_to_main()),("VEHICLE",lambda *_:s.open_vehicle()),("Live Data",s.toggle_live),("Read Codes",lambda *_:s.codes()),
+                         ("Freeze Frame",lambda *_:s.freeze()),("VIN / Info",lambda *_:s.vin()),
+                         ("Clear Codes",s.clear),("Save Report",lambda *_:s.save())]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,1,ci));r2.pack_start(b,True,True,0)
+        r3=Gtk.Box(spacing=6);box.pack_start(r3,False,False,2)
+        s.graph_btn=None;s.record_btn=None
+        for ci,(label,fn) in enumerate([("READINESS",lambda *_:s.advanced_run("readiness")),
+                         ("MODE 06 TESTS",lambda *_:s.advanced_run("mode06")),
+                         ("O2 TESTS",lambda *_:s.advanced_run("o2")),
+                         ("GRAPH: RPM",s.cycle_graph),("RECORD CSV",s.toggle_record),
+                         ("SUPPORTED PIDs",lambda *_:s.advanced_run("supported"))]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            if label.startswith("GRAPH"): s.graph_btn=b
+            if label=="RECORD CSV": s.record_btn=b
+            s.nav.append((b,2,ci));r3.pack_start(b,True,True,0)
+        r4=Gtk.Box(spacing=6);box.pack_start(r4,False,False,2)
+        for ci,(label,fn) in enumerate([("DYNO RUN",lambda *_:s.open_dyno("dyno")),
+                         ("0-100 TIMER",lambda *_:s.open_dyno("timer")),
+                         ("DYNO HELP",s.dyno_help)]):
+            b=Gtk.Button(label=label);b.connect("clicked",fn);b.set_can_focus(True)
+            s.nav.append((b,3,ci));r4.pack_start(b,True,True,0)
+        s.status=Gtk.Label(label="Plug USB cable in, or power Bluetooth/Wi-Fi dongle + ignition ON, then AUTO-DETECT.")
+        s.status.set_line_wrap(True);box.pack_start(s.status,False,False,2)
+        panes=Gtk.Box(spacing=6);box.pack_start(panes,True,True,0)
+        s.store=Gtk.ListStore(str,str,str,str,str)
+        tv=Gtk.TreeView(model=s.store);tv.set_can_focus(False)
+        for i,t in enumerate(("Live PID","Value","Min","Max","Avg")):
+            tv.append_column(Gtk.TreeViewColumn(t,Gtk.CellRendererText(),text=i))
+        tv.get_selection().connect("changed",s.on_pid_row)
+        sw=Gtk.ScrolledWindow();sw.add(tv);panes.pack_start(sw,True,True,0)
+        gbox=Gtk.Box(orientation=1,spacing=2);panes.pack_start(gbox,True,True,0)
+        s.graph_label=Gtk.Label(label="GRAPH: RPM  (tap a PID row, or GRAPH button to cycle)")
+        s.graph_label.set_line_wrap(True);gbox.pack_start(s.graph_label,False,False,0)
+        s.graph=Gtk.DrawingArea();s.graph.set_size_request(320,220)
+        s.graph.connect("draw",s.draw_graph);gbox.pack_start(s.graph,True,True,0)
+        s.logv=Gtk.TextView();s.logv.set_editable(False);s.logv.set_can_focus(False)
+        sw2=Gtk.ScrolledWindow();sw2.set_size_request(-1,150);sw2.add(s.logv);box.pack_start(sw2,False,False,0)
+        s.connect("key-press-event",s.key)
+        for i,(wd,r,c) in enumerate(s.nav):
+            # connect to the widget AND its children (combo entry/button) so
+            # arrows are caught before GtkEntry/GtkButton defaults swallow them
+            for sub in [wd]+(wd.get_children() if isinstance(wd,Gtk.Container) else []):
+                sub.connect("key-press-event",s.key)
+            wd.connect("focus-in-event",lambda w,e,i=i:s.select(i,False))
+            if isinstance(wd,Gtk.Button):
+                wd.connect("enter-notify-event",lambda w,e,i=i:s.select(i,False))
+        s.show_all();s.fullscreen();s.present();s.idx=3;s.select(3)
+        try: Gtk.key_snooper_install(s._snoop,None)
+        except Exception: pass
+        GLib.timeout_add(300,lambda:(s.present(),s.select(s.idx),False)[2])
+        GLib.timeout_add(1500,lambda:(s.select(s.idx,False),False)[1])
+        GLib.timeout_add(2000,s._refocus)
+        s.log("POWERHOUSE 1.4.7 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
+        if "--vehicle" in sys.argv: GLib.timeout_add(900,lambda:(s.open_vehicle(),False)[1])
+    def select(s,i,focus=True):
+        # Manual highlight: arrows move THIS, visible even if Gtk focus is lost.
+        s.idx=i%len(s.nav)
+        for j,(wd,r,c) in enumerate(s.nav):
+            ctx=wd.get_style_context()
+            if j==s.idx: ctx.add_class("sel")
+            else: ctx.remove_class("sel")
+            if isinstance(wd,Gtk.ComboBox):
+                ch=wd.get_child()
+                if ch:
+                    cctx=ch.get_style_context()
+                    if j==s.idx: cctx.add_class("sel")
+                    else: cctx.remove_class("sel")
+        if focus: s.nav[s.idx][0].grab_focus()
+    def _refocus(s):
+        try:
+            s.select(s.idx,False)  # repaint highlight
+            if s.picker is None and s.is_active() and s.get_focus() is None: s.nav[s.idx][0].grab_focus()
+        except Exception: pass
+        return True
+    def _snoop(s,widget,event,data=None):
+        # Escape hatch: caught before any widget (dropdown entry, popup,
+        # treeview) can swallow it. Only while POWERHOUSE is the active
+        # window and no vehicle picker / dyno screen is on top.
+        try:
+            if getattr(s,"_leaving",False) or s.picker is not None or s.dyno is not None: return False
+            if not s.is_active(): return False
+            k=event.keyval
+            if k in (Gdk.KEY_Escape,Gdk.KEY_BackSpace) or \
+               ((event.state&Gdk.ModifierType.CONTROL_MASK) and k in (Gdk.KEY_q,Gdk.KEY_Q)):
+                s.back_to_main();return True
+        except Exception: pass
+        return False
+    def back_to_main(s,*_):
+        if getattr(s,"_leaving",False): return
+        s._leaving=True;s.live=False;s.recording=False
+        def _close():
+            try:
+                if s.elm: s.elm.close()
+            except Exception: pass
+        threading.Thread(target=_close,daemon=True).start()
+        launched=False
+        for sc in (os.path.expanduser("~/.local/bin/anonymous-obd2-scanner"),
+                   os.path.expanduser("~/bin/anonymous-obd2-scanner"),
+                   "/usr/local/bin/anonymous-obd2-scanner"):
+            if os.path.exists(sc):
+                try:
+                    subprocess.Popen([sc],start_new_session=True);launched=True;break
+                except Exception: pass
+        if not launched:
+            try: s.set_keep_above(False);s.iconify()
+            except Exception: pass
+        # Guarantee exit even if the main loop is wedged: scanner is
+        # already launched/signalled above.
+        GLib.timeout_add(900,lambda:(os._exit(0),False)[1])
+        Gtk.main_quit()
+    def key(s,w,e):
+        k={Gdk.KEY_KP_Left:Gdk.KEY_Left,Gdk.KEY_KP_Right:Gdk.KEY_Right,
+           Gdk.KEY_KP_Up:Gdk.KEY_Up,Gdk.KEY_KP_Down:Gdk.KEY_Down,
+           Gdk.KEY_KP_Enter:Gdk.KEY_Return}.get(e.keyval,e.keyval)
+        if getattr(s,"_kevt",None)==(e.time,k): return True
+        s._kevt=(e.time,k);GLib.idle_add(lambda:setattr(s,"_kevt",None) or False)
+        foc=s.get_focus()
+        # NOTE: arrows ALWAYS move the highlight here, even from the port
+        # dropdown's text entry - that entry was swallowing Left/Right.
+        if k in (Gdk.KEY_Super_L,Gdk.KEY_Super_R,Gdk.KEY_F9) or \
+           ((e.state&Gdk.ModifierType.CONTROL_MASK) and (e.state&Gdk.ModifierType.MOD1_MASK) and k in (Gdk.KEY_d,Gdk.KEY_D)):
+            s.iconify();return True
+        if k in (Gdk.KEY_BackSpace,Gdk.KEY_Escape) or \
+           ((e.state&Gdk.ModifierType.CONTROL_MASK) and k in (Gdk.KEY_q,Gdk.KEY_Q)):
+            s.back_to_main();return True
+        if k in (Gdk.KEY_Left,Gdk.KEY_Right,Gdk.KEY_Up,Gdk.KEY_Down,Gdk.KEY_Tab,Gdk.KEY_ISO_Left_Tab):
+            # sync idx with whatever actually has focus (mouse/touch/autodetect),
+            # incl. the entry/button child inside a dropdown
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                    s.idx=i;break
+            rows={}
+            for i,(wd,r,c) in enumerate(s.nav): rows.setdefault(r,[]).append(i)
+            for r in rows: rows[r].sort(key=lambda i:s.nav[i][2])
+            r,c=s.nav[s.idx][1],s.nav[s.idx][2];row=rows[r];pos=row.index(s.idx)
+            if k in (Gdk.KEY_Right,Gdk.KEY_Tab): nxt=row[(pos+1)%len(row)]
+            elif k in (Gdk.KEY_Left,Gdk.KEY_ISO_Left_Tab): nxt=row[(pos-1)%len(row)]
+            else:
+                other=rows[sorted(rows)[(sorted(rows).index(r)+(1 if k==Gdk.KEY_Down else -1))%len(rows)]]
+                nxt=min(other,key=lambda i:abs(s.nav[i][2]-c))
+            s.select(nxt);return True
+        if k in (Gdk.KEY_Return,Gdk.KEY_KP_Enter,Gdk.KEY_space):
+            for i,(wd,r,c) in enumerate(s.nav):
+                if wd is foc or (isinstance(wd,Gtk.Container) and foc in wd.get_children()):
+                    s.idx=i;break
+            wd=s.nav[s.idx][0]
+            if isinstance(wd,Gtk.ComboBox): wd.popup()
+            else: wd.emit("clicked")
+            return True
+        return False
+    def log(s,m):
+        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),str(m)+"\n"),s.status.set_text(str(m)))[0])
+    def set_port(s,p):
+        vals=[r[0] for r in s.port.get_model()]
+        if p not in vals: s.port.append_text(p)
+        s.port.set_active_id(p) if False else s.port.set_active(([r[0] for r in s.port.get_model()]).index(p))
+
+    def open_vehicle(s):
+        VehiclePicker(s)
+    def open_dyno(s,mode="dyno"):
+        if s.dyno is not None:
+            try: s.dyno.present();return
+            except Exception: s.dyno=None
+        if s.live:
+            s.live=False
+            s.log("Live table paused while DYNO RUN polls RPM/speed fast.")
+        s.dyno=DynoWindow(s,mode)
+    def dyno_help(s,*_):
+        s.log("DYNO RUN: connect dongle, set mass preset (VY SS 1650 kg / TIIDA 1160 kg incl driver), ARM RUN, full-throttle pull in one gear = power/torque curve vs RPM. 0-100 TIMER: arm at a standstill, launch, timer starts when car moves; also 0-60, 80-120, 1/4 mile + trap speed. SAVE RUN writes CSV+report to ~/OBD2 Reports. Estimate from speed+mass, not a certified dyno. Passenger operates, private road/track.")
+    def set_vehicle(s,make,model,year):
+        s.vehicle={"make":make,"model":model,"year":year}
+        idx,note=proto_for(make,year or 0);s.proto.set_active(idx)
+        s.log("Vehicle: %s %s %s - protocol set to %s. %s"%(year or "",make,model,PROTOS[idx],note))
+        try:
+            d=os.path.expanduser("~/.config/anonymous-obd2");os.makedirs(d,exist_ok=True)
+            fp=os.path.join(d,"previous-vehicles.json")
+            prev=json.load(open(fp)) if os.path.exists(fp) else []
+            if s.vehicle not in prev: prev.append(s.vehicle)
+            json.dump(prev[-50:],open(fp,"w"),indent=1)
+        except Exception: pass
+    def scan_vehicle(s):
+        v=s.vehicle or {}
+        s.log("Scanning %s %s %s: auto-detect dongle, connect, read codes + VIN..."%(v.get("year",""),v.get("make",""),v.get("model","")))
+        s.pending_scan=True
+        if s.elm:
+            s.pending_scan=False;s.codes();s.vin()
+        else:
+            s.autodetect()
+    def autodetect(s,*_):
+        s.log("AUTO-DETECT: remembered dongle, USB cables, Bluetooth classic, Wi-Fi last...")
+        threading.Thread(target=s._scan,daemon=True).start()
+    def _scan(s):
+        hits=[]
+        mac=remembered_mac()
+        if mac:
+            s.log("Remembered Bluetooth dongle %s - trying it first..."%mac)
+            if s._try_bt_candidate(mac,"remembered dongle"):
+                return False
+            s.log("Remembered dongle did not answer - full scan next.")
+        for p in usb_ports():
+            if "rfcomm" in p: continue
+            s.log("Probing USB "+p+" ...")
+            r=probe_serial(p)
+            if r: hits.append((p,r[1],r[2]));s.log("FOUND USB: %s @%d %s"%(p,r[1],r[2]))
+        if hits:
+            s.found=hits;GLib.idle_add(s.set_port,hits[0][0])
+            s.log("AUTO-DETECT done: USB dongle %s - tap Connect."%hits[0][0])
+            if s.pending_scan: GLib.timeout_add(400,lambda:(s.connect_dongle(),False)[1])
+            return False
+        s.log("No USB dongle answered - Bluetooth Pair scan next (no Wi-Fi timeout first).")
+        if s._bt_pair():
+            return False
+        s.log("Bluetooth did not answer - trying Wi-Fi ELM addresses (short timeout)...")
+        for host,port in WIFI:
+            try:
+                t=TcpT(host,port);t.write(b"ATZ\r");r=t.read(1.2);t.close()
+                if any(k in r.upper() for k in ("ELM","OBD",">")):
+                    hits.append(("tcp://%s:%d"%(host,port),0,r.strip()));s.log("FOUND Wi-Fi ELM "+host);break
+            except Exception: pass
+        s.found=hits
+        if hits:
+            GLib.idle_add(s.set_port,hits[0][0])
+            s.log("AUTO-DETECT done: Wi-Fi ELM %s - tap Connect."%hits[0][0])
+            if s.pending_scan: GLib.timeout_add(400,lambda:(s.connect_dongle(),False)[1])
+        else:
+            s.pending_scan=False
+            s.log("No dongle answered (tried remembered/USB/Bluetooth/Wi-Fi). Dongle light flashing? Ignition ON? Phone Bluetooth OFF? Then Bluetooth Pair again.")
+        return False
+    def bt_pair(s,*_):
+        s.log("Bluetooth Pair: waking adapter, classic scan, pair + ATZ probe per candidate...")
+        threading.Thread(target=s._bt_pair,daemon=True).start()
+    def _pair_one(s,addr,name):
+        # Legacy PIN 1234 then 0000. bt-agent (bluez-tools) if present,
+        # else bluetoothctl agent script with PIN lines for its prompt.
+        for pin in ("1234","0000"):
+            agent=None
+            try:
+                if subprocess.run(["which","bt-agent"],capture_output=True).returncode==0:
+                    pf="/tmp/anonymous-obd2-pin.txt";open(pf,"w").write(pin+"\n")
+                    agent=subprocess.Popen(["bt-agent","-c","KeyboardDisplay","-p",pf],
+                                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    time.sleep(0.5)
+            except Exception:
+                agent=None
+            script=("agent KeyboardDisplay\ndefault-agent\npower on\npairable on\n"
+                    "pair %s\n%s\ntrust %s\nconnect %s\nquit\n"%(addr,pin,addr,addr))
+            try:
+                o=subprocess.run(["bluetoothctl"],input=script,timeout=40,capture_output=True,text=True)
+                tail=[ln.strip() for ln in (o.stdout+o.stderr).splitlines() if ln.strip()][-4:]
+                for ln in tail: s.log(ln[:160])
+                if any(k in (o.stdout+o.stderr) for k in ("Pairing successful","already paired","Connected: yes")):
+                    return True
+            except Exception as e:
+                s.log("pair error (%s): %s"%(pin,e))
+            finally:
+                if agent:
+                    try: agent.terminate()
+                    except Exception: pass
+            # Check paired state before trying next PIN.
+            try:
+                o=subprocess.run(["bluetoothctl","info",addr],timeout=5,capture_output=True,text=True)
+                if "Paired: yes" in o.stdout:
+                    subprocess.run(["bluetoothctl","trust",addr],timeout=5,capture_output=True)
+                    return True
+            except Exception:
+                pass
+        return False
+    def _try_bt_candidate(s,addr,name):
+        s.log("Pairing %s %s (PIN 1234/0000)..."%(name,addr))
+        paired=s._pair_one(addr,name)
+        s.log("Pair result %s: %s"%(name,"paired/trusted" if paired else "not confirmed - still trying rfcomm"))
+        for cmd in (["rfcomm","release","0"],["sudo","-n","rfcomm","release","0"]):
+            try: subprocess.run(cmd,timeout=5,capture_output=True)
+            except Exception: pass
+        bound=False
+        for cmd in (["sudo","-n","rfcomm","bind","0",addr,"1"],
+                    ["rfcomm","bind","0",addr,"1"],
+                    ["pkexec","rfcomm","bind","0",addr,"1"]):
+            try:
+                o=subprocess.run(cmd,timeout=20,capture_output=True,text=True)
+                if os.path.exists("/dev/rfcomm0"):
+                    bound=True;break
+                if o.stderr.strip(): s.log(cmd[0]+" rfcomm: "+o.stderr.strip()[:160])
+            except Exception as e:
+                s.log(cmd[0]+" rfcomm error: %s"%e)
+        if not bound and not os.path.exists("/dev/rfcomm0"):
+            s.log("No rfcomm for %s %s - next candidate."%(name,addr));return False
+        try: subprocess.run(["sudo","-n","chmod","666","/dev/rfcomm0"],timeout=5,capture_output=True)
+        except Exception: pass
+        s.log("Probing %s on /dev/rfcomm0 with ATZ..."%name)
+        r=probe_serial("/dev/rfcomm0")
+        if not r:
+            s.log("%s paired but did not answer ATZ - not the ELM (or ignition off). Next candidate."%name)
+            return False
+        remember_mac(addr)
+        s.found=[("/dev/rfcomm0",r[1],r[2])]
+        s.log("ELM ANSWERED: %s %s - %s. Remembered for next time. Connecting..."%(name,addr,r[2]))
+        GLib.idle_add(s.set_port,"/dev/rfcomm0")
+        GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
+        return True
+    def _bt_pair(s):
+        devs=bt_devices(True,log=s.log)
+        if not devs:
+            have,powered,info=bt_adapter_ok()
+            if not have:
+                s.log("No Bluetooth adapter seen. Desktop Bluetooth Check for the verdict; plug in the USB Bluetooth dongle.")
+            elif not powered:
+                s.log("Adapter found but NOT powered. Desktop Bluetooth Check, then retry Bluetooth Pair.")
+            else:
+                s.log("Adapter on, NOTHING seen in classic scan. Dongle light flashing? Ignition ON? Phone Bluetooth OFF? Move laptop closer, retry Bluetooth Pair.")
+            return False
+        cands=rank_candidates(devs,remembered_mac())
+        s.log("Trying %d candidate(s) in order: %s"%(len(cands),", ".join("%s (%s)"%(n,a) for a,n in cands)))
+        for addr,name in cands:
+            if s._try_bt_candidate(addr,name):
+                return True
+        s.log("No candidate answered ATZ. Seen: %s. Dongle light flashing? Ignition ON? Phone Bluetooth OFF (unpair from phone if needed)? Retry Bluetooth Pair."%
+              ", ".join("%s (%s)"%(n,a) for a,n in devs))
+        return False
+    def connect_dongle(s,*_):
+        p=(s.port.get_active_text() or "").strip()
+        if not p: s.log("No port selected - tap AUTO-DETECT.");return
+        s.log("Connecting "+p+" ...")
+        threading.Thread(target=s._connect,args=(p,),daemon=True).start()
+    def _connect(s,p):
+        try:
+            if s.elm: s.elm.close()
+            if p.startswith("tcp://"):
+                h,pt=p[6:].rsplit(":",1);t=TcpT(h,int(pt))
+            elif p.startswith("ble://"):
+                t=BleT(p[6:])
+            else:
+                baud=38400
+                for h in s.found:
+                    if h[0]==p and h[1]: baud=h[1]
+                try: t=SerialT(p,baud)
+                except PermissionError:
+                    raise RuntimeError("Permission on %s - log out/in once (dialout group) or replug cable."%p)
+            s.elm=Elm(t);proto=(s.proto.get_active_text() or "0")[0]
+            r=s.elm.init(proto)
+            s.log("Connected: "+(r.strip().splitlines()[-1] if r.strip() else p)+"  Protocol "+proto)
+            s.log(s.elm.cmd("ATI").strip()+" | "+s.elm.cmd("ATDP").strip())
+            if s.pending_scan:
+                s.pending_scan=False;s.codes();s.vin()
+        except Exception as e:
+            s.log("Connect failed: %s (dongle power, ignition ON, try AUTO-DETECT / Bluetooth Pair)"%e)
+    def need(s):
+        if not s.elm: s.log("Connect first.");return False
+        return True
+    def toggle_live(s,*_):
+        if not s.need(): return
+        s.live=not s.live
+        s.log("Live data "+("ON - polling supported PIDs, graph + min/max/avg running." if s.live else "OFF."))
+        if s.live: threading.Thread(target=s._live,daemon=True).start()
+    def discover_supported(s):
+        found=set()
+        for base in (0x00,0x20,0x40,0x60,0x80,0xA0):
+            if base and (base not in found): continue
+            r=s.elm.cmd("01%02X"%base,2.0); found|=supported_from(r,base)
+        s.supported=found or None
+        return found
+    def _live(s):
+        try: s.discover_supported()
+        except Exception: s.supported=None
+        poll=[pid for pid in sorted(PIDS) if not s.supported or pid in s.supported]
+        if s.supported: s.log("Supported PIDs: %d reported, polling %d known live PIDs."%(len(s.supported),len(poll)))
+        while s.live and s.elm:
+            rows=[];snapshot={}
+            for pid in poll:
+                if not s.live: break
+                name=PIDS[pid][0]
+                v=pid_value(s.elm.cmd("01%02X"%pid,1.2),pid)
+                if v is None: continue
+                snapshot[name]=round(v,3)
+                hist=s.history.setdefault(name,collections.deque(maxlen=180));hist.append(v)
+                mn,mx,av=stats(list(hist))
+                rows.append((name,"%.2f"%v,"%.2f"%mn,"%.2f"%mx,"%.2f"%av))
+            if s.recording and snapshot: s.write_record(snapshot)
+            def upd(rows=rows):
+                s.store.clear()
+                for row in rows: s.store.append(list(row))
+                s.graph.queue_draw()
+                hist=list(s.history.get(s.graph_pid,[]))
+                if hist:
+                    mn,mx,av=stats(hist)
+                    s.graph_label.set_text("GRAPH: %s  now %.2f  min %.2f  max %.2f  avg %.2f  (%d samples)"%(
+                        s.graph_pid,hist[-1],mn,mx,av,len(hist)))
+            GLib.idle_add(upd);time.sleep(0.3)
+    def on_pid_row(s,sel):
+        model,it=sel.get_selected()
+        if it:
+            s.graph_pid=model[it][0]
+            if s.graph_btn: s.graph_btn.set_label("GRAPH: "+s.graph_pid)
+            s.graph.queue_draw()
+    def cycle_graph(s,*_):
+        names=[PIDS[p][0] for p in sorted(PIDS) if s.history.get(PIDS[p][0])] or [PIDS[p][0] for p in sorted(PIDS)]
+        i=names.index(s.graph_pid) if s.graph_pid in names else -1
+        s.graph_pid=names[(i+1)%len(names)]
+        if s.graph_btn: s.graph_btn.set_label("GRAPH: "+s.graph_pid)
+        s.graph_label.set_text("GRAPH: "+s.graph_pid)
+        s.graph.queue_draw()
+    def draw_graph(s,widget,cr):
+        w=widget.get_allocated_width();h=widget.get_allocated_height()
+        cr.set_source_rgb(0.02,0.06,0.04);cr.paint()
+        cr.set_source_rgb(0.1,0.76,0.49);cr.set_line_width(1)
+        for i in range(1,4):
+            cr.move_to(0,h*i/4);cr.line_to(w,h*i/4);cr.stroke()
+            cr.move_to(w*i/4,0);cr.line_to(w*i/4,h);cr.stroke()
+        vals=list(s.history.get(s.graph_pid,[]))
+        cr.set_source_rgb(0.85,1,0.9);cr.select_font_face("Sans",0,1);cr.set_font_size(15)
+        if len(vals)<2:
+            cr.move_to(12,24);cr.show_text(s.graph_pid+" - start Live Data");return False
+        mn,mx,av=stats(vals);span=(mx-mn) or 1.0;pad=span*0.15;lo,hi=mn-pad,mx+pad
+        cr.set_source_rgb(1,0.84,0.04);cr.set_line_width(3)
+        for i,v in enumerate(vals):
+            x=8+(w-16)*i/(len(vals)-1);y=h-18-(h-44)*(v-lo)/(hi-lo)
+            if i==0: cr.move_to(x,y)
+            else: cr.line_to(x,y)
+        cr.stroke()
+        cr.set_source_rgb(0.85,1,0.9);cr.set_font_size(14)
+        cr.move_to(10,18);cr.show_text("%s  %.2f  (min %.2f max %.2f avg %.2f)"%(s.graph_pid,vals[-1],mn,mx,av))
+        return False
+    def toggle_record(s,*_):
+        s.recording=not s.recording
+        if s.recording:
+            d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+            s.record_file=os.path.join(d,time.strftime("live-%Y%m%d-%H%M%S.csv"))
+            s.log("Recording live CSV: "+s.record_file+" (start Live Data if not running)")
+        else:
+            s.log("Recording stopped: "+str(s.record_file))
+        if s.record_btn: s.record_btn.set_label("RECORDING..." if s.recording else "RECORD CSV")
+    def write_record(s,snapshot):
+        try:
+            new=not os.path.exists(s.record_file)
+            cols=["time"]+[PIDS[p][0] for p in sorted(PIDS)]
+            with open(s.record_file,"a",newline="") as f:
+                wr=csv.DictWriter(f,fieldnames=cols,extrasaction="ignore")
+                if new: wr.writeheader()
+                row={"time":time.strftime("%H:%M:%S")};row.update(snapshot);wr.writerow(row)
+        except Exception as e: s.log("Record failed: %s"%e)
+    def parse_dtcs(s,r):
+        hx=[int(x,16) for x in re.findall(r"[0-9A-F]{2}",r.upper())];codes=[]
+        for i in range(len(hx)-1):
+            a,b=hx[i],hx[i+1]
+            if a==0 and b==0: continue
+            if a in (0x43,0x47,0x4A): continue
+            letter="PCBU"[(a>>6)&3];code="%s%d%X%02X"%(letter,(a>>4)&3,a&0xF,b)
+            if code not in codes and not code.endswith("000"): codes.append(code)
+        return codes
+    def codes(s):
+        if not s.need(): return
+        for label,cmd in (("Stored","03"),("Pending","07"),("Permanent","0A")):
+            r=s.elm.cmd(cmd,3);cs=s.parse_dtcs(r)
+            s.log(label+": "+(", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs) if cs else "none / no reply"))
+    def freeze(s):
+        if not s.need(): return
+        threading.Thread(target=s._freeze,daemon=True).start()
+    def _freeze(s):
+        code=freeze_dtc(s.elm.cmd("020200",3))
+        lines=["FREEZE FRAME (snapshot when the fault set):",
+               "  Fault that set it: %s %s"%(code,DTC.get(code,"")) if code else "  No freeze-frame fault stored."]
+        got=0
+        for pid in sorted(PIDS):
+            v=pid_value(s.elm.cmd("02%02X00"%pid,1.5),pid,mode=2)
+            if v is not None:
+                lines.append("  %-24s %.2f"%(PIDS[pid][0],v));got+=1
+        if not got: lines.append("  (ECU returned no freeze-frame PID values)")
+        s.advanced["freeze"]="\n".join(lines)
+        for ln in lines: s.log(ln)
+    def advanced_run(s,kind):
+        if not s.need(): return
+        threading.Thread(target=s._advanced,args=(kind,),daemon=True).start()
+    def _advanced(s,kind):
+        try:
+            if kind=="readiness":
+                lines=["READINESS MONITORS:"]
+                got=decode_readiness(s.elm.cmd("0101",3),0x01)
+                lines+=got or ["  No reply to 0101 (protocol/dongle may not support it)."]
+                got2=decode_readiness(s.elm.cmd("0141",3),0x41)
+                if got2: lines+=got2
+                lines.append("  NOT COMPLETE = monitor has not run yet since codes were cleared / battery off. Drive cycle needed, not a fault by itself.")
+            elif kind=="mode06":
+                lines=["MODE 06 ON-BOARD TEST RESULTS (catalyst, O2, EGR, EVAP, misfire counters):"]
+                recs=parse_mode06(s.elm.cmd("06",5))
+                if not recs:
+                    # some ECUs want a specific MID; try the common ones
+                    for mid in (0x01,0x05,0x21,0x31,0x41,0x81,0xA1):
+                        recs+=parse_mode06(s.elm.cmd("06%02X"%mid,3))
+                if recs:
+                    # dedupe identical records
+                    seen=set();uniq=[]
+                    for r in recs:
+                        k=(r["mid"],r["tid"],r["value"],r["min"],r["max"])
+                        if k not in seen: seen.add(k);uniq.append(r)
+                    lines+=[ "  "+mode06_line(r) for r in uniq]
+                    lines.append("  Values are raw test units (maker scaling varies) - PASS/FAIL vs the ECU's own limits is the useful bit.")
+                else:
+                    lines.append("  No Mode 06 reply - older/protocol-limited ECUs often do not support it. Try CAN protocol on 2008+ cars.")
+            elif kind=="o2":
+                lines=["MODE 05 O2 SENSOR TESTS:"]
+                sup=hex_bytes(s.elm.cmd("0500",3))
+                lines.append("  Supported test IDs reply: "+" ".join("%02X"%b for b in sup) if sup else "  No reply to 0500.")
+                got=0
+                for tid in range(0x01,0x0A):
+                    r=s.elm.cmd("05%02X"%tid,2)
+                    d=pid_bytes(r,5,tid)
+                    if d:
+                        lines.append("  TID %02X: %s"%(tid," ".join("%02X"%b for b in d)));got+=1
+                if not got: lines.append("  No O2 test data - many CAN cars put O2 results in MODE 06 instead. Tap MODE 06 TESTS.")
+            else:  # supported
+                found=s.discover_supported()
+                lines=["SUPPORTED PIDs: %d reported by ECU."%len(found)]
+                known=[PIDS[p][0] for p in sorted(PIDS) if p in found]
+                lines.append("  Live PIDs this car offers: "+(", ".join(known) if known else "none of our known set / no reply"))
+                lines.append("  All supported: "+", ".join("%02X"%p for p in sorted(found)))
+            s.advanced[kind]="\n".join(lines)
+            for ln in lines: s.log(ln)
+        except Exception as e:
+            s.log("Advanced %s failed: %s"%(kind,e))
+    def vin(s):
+        if not s.need(): return
+        s.log("VIN: "+s.elm.cmd("0902",4).strip())
+        s.log("Calibration: "+s.elm.cmd("0904",3).strip()+" ECU: "+s.elm.cmd("090A",3).strip())
+    def clear(s,*_):
+        if not s.need(): return
+        d=Gtk.MessageDialog(parent=s,flags=0,type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.YES_NO,text="Clear fault codes? This turns the light off until faults return.")
+        if d.run()==Gtk.ResponseType.YES: s.log("Clear: "+s.elm.cmd("04",3).strip())
+        d.destroy()
+    def save(s):
+        d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
+        fn=os.path.join(d,time.strftime("report-%Y%m%d-%H%M%S.txt"))
+        buf=s.logv.get_buffer()
+        head=("Vehicle: %s %s %s\n"%(s.vehicle.get("year",""),s.vehicle.get("make",""),s.vehicle.get("model",""))) if s.vehicle else ""
+        adv="\n\n".join(s.advanced.values())
+        open(fn,"w").write(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else ""))
+        s.log("Saved "+fn)
+
+if __name__=="__main__":
+    App();Gtk.main()
+PAYLOAD_ANONYMOUS_OBD2_POWERHOUSE
+
 install_payload anonymous-dyno <<'PAYLOAD_ANONYMOUS_DYNO'
 #!/usr/bin/env python3
-# ANONYMOUS DYNO 1.4.6 - separate dyno app for ANONYMOUS OBD2 OS.
-# 1.4.6 ROOT CAUSE FOUND (keys dead through 1.4.2 + 1.4.5):
+# ANONYMOUS DYNO 1.4.7 - separate dyno app for ANONYMOUS OBD2 OS.
+# 1.4.7 ROOT CAUSE FOUND (keys dead through 1.4.2 + 1.4.5):
 # this class defined its own connect() method for the dongle,
 # which SHADOWED Gtk.Widget.connect - so every
 # self.connect("key-press-event", ...) in __init__ ran the
@@ -981,7 +4226,7 @@ def main():
 
     class Dyno(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS DYNO 1.4.6")
+            super().__init__(title="ANONYMOUS DYNO 1.4.7")
             # Must accept + grab focus or arrows/Enter/Backspace
             # never arrive (same bug the desktop menu had).
             self.set_accept_focus(True)
@@ -1459,7 +4704,7 @@ PAYLOAD_ANONYMOUS_DYNO
 
 install_payload anonymous-track-times <<'PAYLOAD_ANONYMOUS_TRACK_TIMES'
 #!/usr/bin/env python3
-# ANONYMOUS TRACK TIMES 1.4.6 - separate lap timer app for ANONYMOUS OBD2 OS.
+# ANONYMOUS TRACK TIMES 1.4.7 - separate lap timer app for ANONYMOUS OBD2 OS.
 # Manual lap timing (passenger presses LAP), session save, best-lap history.
 # No OBD connection needed, so it runs alongside anything. Timing only.
 import os, sys, time, json, csv
@@ -1614,7 +4859,7 @@ def run_gui():
 
     class TrackApp(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.6")
+            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.7")
             self.timer = LapTimer()
             self.track_idx = 0
             self.pb_flash = False
@@ -1839,7 +5084,7 @@ PAYLOAD_ANONYMOUS_TRACK_TIMES
 
 install_payload anonymous-update-portal <<'PAYLOAD_ANONYMOUS_UPDATE_PORTAL'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Update Portal 1.4.6 (jiggle fix: button
+# ANONYMOUS OBD2 Update Portal 1.4.7 (jiggle fix: button
 # border 6px in both states, was 3px/7px) - progress, proof, no fake "finished".
 # Old portal piped curl into bash and said "finished" even if the download
 # failed, never refreshed the installed version, and sat fullscreen forever.
@@ -2206,7 +5451,7 @@ PAYLOAD_ANONYMOUS_UPDATE_PORTAL
 
 install_payload anonymous-obd2-bluetooth <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH'
 #!/bin/sh
-# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.6
+# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.7
 # Installed as ~/.local/bin/anonymous-obd2-bluetooth and shared by
 # Bluetooth Check (--interactive) and the scanner POWERHOUSE
 # Bluetooth Pair / AUTO-DETECT path (no args, never prompts).
@@ -2428,10 +5673,10 @@ PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH
 
 install_payload anonymous-obd2-bluetooth-check <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK'
 #!/bin/sh
-# ANONYMOUS OBD2 1.4.6 Bluetooth check.
+# ANONYMOUS OBD2 1.4.7 Bluetooth check.
 # Josh 2026-12-29 photo: USB CSR dongle (0a12:0001) detected,
 # controller present, powered: 0, rfkill MISSING, bluetoothd
-# running. 1.4.6 actually powers the adapter on: installs rfkill
+# running. 1.4.7 actually powers the adapter on: installs rfkill
 # if missing, then runs the shared wake helper
 # (anonymous-obd2-bluetooth --interactive) which logs every step,
 # escalates to admin (sudo -n / pkexec password box) for
@@ -2635,7 +5880,7 @@ PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK
 
 install_payload anonymous-obd2-bluetooth-check-ui <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK_UI'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Bluetooth Check window 1.4.6
+# ANONYMOUS OBD2 Bluetooth Check window 1.4.7
 # Opens straight away (the old button ran silently), runs the
 # check in the background, shows one big plain verdict plus the
 # full report. Arrows/Tab move, Enter opens, Esc/Backspace close.
@@ -2655,7 +5900,7 @@ REPORT = os.path.join(HOME, "anonymous-obd2-bluetooth-report.txt")
 
 class CheckWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.6")
+        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.7")
         self.set_default_size(900, 620)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.running = False
@@ -2790,8 +6035,6 @@ if __name__ == "__main__":
     Gtk.main()
 PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK_UI
 
-# Terminal ensure (carried from 1.4.0/1.4.4): panel Terminal
-# button needs a real terminal; install lxterminal if none.
 TERM_FOUND=""
 for t in roxterm lxterminal xfce4-terminal sakura terminator qterminal mate-terminal gnome-terminal konsole tilix alacritty kitty foot wezterm terminology pterm urxvt rxvt aterm Eterm mlterm tilda guake yakuake st xterm uxterm x-terminal-emulator sensible-terminal; do
   if command -v "$t" >/dev/null 2>&1; then TERM_FOUND="$t"; break; fi
@@ -2835,7 +6078,8 @@ while pid > 1:
         break
 targets = ("anonymous-obd2-desktop", "anonymous-dyno",
            "anonymous-track-times", "anonymous-obd2-scanner",
-           "anonymous-obd2-bluetooth-check-ui")
+           "anonymous-obd2-bluetooth-check-ui", "evadn-obd2",
+           "anonymous-obd2-powerhouse")
 for entry in os.listdir("/proc"):
     if not entry.isdigit():
         continue
