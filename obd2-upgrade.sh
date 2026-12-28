@@ -1,19 +1,18 @@
 #!/bin/bash
-# ANONYMOUS OBD2 1.4.5 - Dyno arrow keys fix (panel yields focus).
-# Josh 2026-12-29: Dyno arrows/Enter/Backspace still dead while
-# menu keys worked. Panel stayed mapped holding X focus behind
-# Dyno; Dyno snooper required active-toplevel status it never
-# got. 1.4.5: panel iconifies + goes quiet when launching apps
-# and returns when watched apps close; Dyno keep-above, focus
-# retries, unguarded snooper with dedupe, on-screen Key/Focus
-# proof line. Carries all of 1.4.4 (Bluetooth power-on wake +
-# Check, menu keys, Terminal fix, Track Times). Diagnostics
-# only - no flashing/tuning/keys/odometer.
-VERSION="ANONYMOUS OBD2 1.4.5 32-bit"
+# ANONYMOUS OBD2 1.4.6 - Dyno keys root-cause fix.
+# Josh 2026-12-29: Dyno arrows dead on 1.4.5 (Key: -, Focus: ?),
+# every other section fine. Cause: Dyno's own connect() method
+# shadowed Gtk.Widget.connect, so its key/focus/map/destroy
+# handlers were never registered - each self.connect(...) ran
+# the dongle search instead. Renamed to connect_dongle, plus
+# seat keyboard grab + focus polling. Carries all of 1.4.5
+# (panel yields focus, Bluetooth power-on, Terminal, jiggle).
+# Diagnostics only - no flashing/tuning/keys/odometer.
+VERSION="ANONYMOUS OBD2 1.4.6 32-bit"
 HOME_DIR="${HOME:-/home/josh}"
 BIN="$HOME_DIR/.local/bin"
 CFG="$HOME_DIR/.config/anonymous-obd2"
-BACKUP="$CFG/backup-1.4.5"
+BACKUP="$CFG/backup-1.4.6"
 LOCK="$CFG/upgrading"
 mkdir -p "$BIN" "$CFG" "$BACKUP"
 if [ -e "$LOCK" ]; then
@@ -44,8 +43,8 @@ install_payload() {
     *)
       python3 -m py_compile "$tmp" 2>/dev/null || { echo "FAIL syntax: $name"; FAIL=1; return; } ;;
   esac
-  if ! grep -q "1.4.5" "$tmp"; then
-    echo "FAIL marker: $name does not name 1.4.5"; FAIL=1; return
+  if ! grep -q "1.4.6" "$tmp"; then
+    echo "FAIL marker: $name does not name 1.4.6"; FAIL=1; return
   fi
   for dir in "$BIN" "$HOME_DIR/bin" /usr/local/bin /usr/bin; do
     dest="$dir/$name"
@@ -69,8 +68,8 @@ install_payload() {
 
 install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 desktop panel 1.4.5
-# 1.4.5 Dyno keys: this panel is a fullscreen-size window and
+# ANONYMOUS OBD2 desktop panel 1.4.6
+# 1.4.6 Dyno keys: this panel is a fullscreen-size window and
 # used to stay mapped holding keyboard focus when it launched
 # Dyno, so arrows went to the panel behind Dyno and Dyno saw
 # nothing (menu keys worked, Dyno keys dead). Now launching
@@ -78,7 +77,7 @@ install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
 # while the app is open, and watched apps (Dyno/Track/Portal/
 # Bluetooth Check) bring the panel back when they close.
 # Super / DESKTOP tile raises it any time.
-# 1.4.5 jiggle fix: selected border was 4px vs 2px unselected,
+# 1.4.6 jiggle fix: selected border was 4px vs 2px unselected,
 # so moving the highlight resized buttons and shifted the menu.
 # Border is now 4px in both states (only colour changes),
 # buttons no longer expand, hint line is fixed-size.
@@ -191,7 +190,7 @@ def kill_rival_desktops():
 
 class Panel(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.5")
+        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.6")
         kill_rival_desktops()
         self.set_decorated(False)
         self.set_skip_taskbar_hint(True)
@@ -524,7 +523,7 @@ PAYLOAD_ANONYMOUS_OBD2_DESKTOP
 
 install_payload anonymous-obd2-scanner <<'PAYLOAD_ANONYMOUS_OBD2_SCANNER'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 scanner home screen 1.4.5 (jiggle fix:
+# ANONYMOUS OBD2 scanner home screen 1.4.6 (jiggle fix:
 # tile border 6px in both states, was 3px/8px; clock/status
 # fixed height so text changes cannot shift the grid) - auto-opened on boot
 # and kept alive by anonymous-obd2-boot (Josh 2026-12-29 01:41:
@@ -582,7 +581,7 @@ KEY_ALIASES = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up",
 
 class Scanner(Gtk.Window):
     def __init__(s):
-        super().__init__(title="ANONYMOUS OBD2 1.4.5")
+        super().__init__(title="ANONYMOUS OBD2 1.4.6")
         s.nav = Nav(len(TILES)); s.launched = False; s.iconified = False
         s.set_decorated(False); s.fullscreen(); s.set_keep_above(True)
         s.set_can_focus(True)
@@ -600,7 +599,7 @@ class Scanner(Gtk.Window):
         box = Gtk.Box(orientation=1, spacing=10); box.set_border_width(24); s.add(box)
         t = Gtk.Label(label="ANONYMOUS OBD2"); t.get_style_context().add_class("title")
         box.pack_start(t, False, False, 0)
-        sub = Gtk.Label(label="1.4.5  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
+        sub = Gtk.Label(label="1.4.6  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
         sub.get_style_context().add_class("sub"); box.pack_start(sub, False, False, 0)
         s.clock = Gtk.Label(); s.clock.get_style_context().add_class("clock")
         s.clock.set_size_request(-1, 30)
@@ -729,16 +728,20 @@ PAYLOAD_ANONYMOUS_OBD2_SCANNER
 
 install_payload anonymous-dyno <<'PAYLOAD_ANONYMOUS_DYNO'
 #!/usr/bin/env python3
-# ANONYMOUS DYNO 1.4.5 - separate dyno app for ANONYMOUS OBD2 OS.
-# 1.4.5 keys STILL dead on the Vaio after 1.4.2: the desktop
-# panel stayed mapped holding X focus behind Dyno, and this
-# window's snooper rejected every key unless Dyno was the
-# active toplevel - which it never became. Now: keep-above +
-# undecorated like the scanner, panel iconifies on launch,
-# snooper accepts any key X delivers to this process while
-# mapped (it can only ever see our own keys), window handler
-# + snooper deduped, focus grabbed with retries, and the
-# hint line shows last key + focus state as on-screen proof.
+# ANONYMOUS DYNO 1.4.6 - separate dyno app for ANONYMOUS OBD2 OS.
+# 1.4.6 ROOT CAUSE FOUND (keys dead through 1.4.2 + 1.4.5):
+# this class defined its own connect() method for the dongle,
+# which SHADOWED Gtk.Widget.connect - so every
+# self.connect("key-press-event", ...) in __init__ ran the
+# dongle search instead of registering the handler. Key,
+# button-press, map, focus-in/out, window-state and destroy
+# handlers were NEVER registered (Focus proof stuck on "?",
+# status showed "No dongle found" without CONNECT being
+# pressed). Track Times/scanner/menu have no connect() method,
+# which is why only Dyno was dead. Fix: dongle method renamed
+# connect_dongle; signal connects now really register. Belt:
+# Gdk seat keyboard grab (released on close/iconify), focus
+# state polled so proof never sticks on "?", click re-grabs.
 # Own connection (USB cable / Bluetooth rfcomm / Wi-Fi ELM327), virtual
 # dyno power+torque curve, 0-100 + quarter-mile timers, run save.
 # Estimate from road speed + mass, not a certified dyno. Diagnostics only.
@@ -978,7 +981,7 @@ def main():
 
     class Dyno(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS DYNO 1.4.5")
+            super().__init__(title="ANONYMOUS DYNO 1.4.6")
             # Must accept + grab focus or arrows/Enter/Backspace
             # never arrive (same bug the desktop menu had).
             self.set_accept_focus(True)
@@ -987,7 +990,8 @@ def main():
             self.set_keep_above(True)
             self.fullscreen()
             self._last_key = "-"
-            self._focus = "?"
+            self._focus = "NO"
+            self._seat_grabbed = False
             self._stamp = None
             self._iconified = False
             self.elm = None
@@ -1030,7 +1034,7 @@ def main():
             grid.set_column_spacing(8); grid.set_row_spacing(8)
             grid.set_column_homogeneous(True)
             self.buttons = []
-            defs = [("CONNECT", self.connect), ("ARM RUN", self.toggle_arm),
+            defs = [("CONNECT", self.connect_dongle), ("ARM RUN", self.toggle_arm),
                     ("RESET", self.reset), ("SAVE RUN", self.save_run),
                     ("PRESET", self.cycle_preset), ("MASS -50", lambda *_: self.bump(-50)),
                     ("MASS +50", lambda *_: self.bump(50)), ("CLOSE", self.close_app)]
@@ -1087,6 +1091,7 @@ def main():
             for ms in (50, 250, 600, 1200, 2500):
                 GLib.timeout_add(ms, self.grab_keys)
             GLib.timeout_add(120, self.poll)
+            GLib.timeout_add(500, self.focus_poll)
         # config
         def cfg_path(self):
             return os.path.join(CFG_DIR, "dyno.json")
@@ -1140,7 +1145,48 @@ def main():
                     win.focus(Gdk.CURRENT_TIME)
             except Exception:
                 pass
+            self.grab_seat()
             return False
+        def grab_seat(self):
+            # Keyboard-only seat grab: keys come to Dyno even if
+            # IceWM focus is elsewhere. Mouse untouched, released
+            # on close/iconify. Best-effort, never fatal.
+            if self._seat_grabbed:
+                return
+            try:
+                seat = Gdk.Display.get_default().get_default_seat()
+                win = self.get_window()
+                if seat is not None and win is not None:
+                    status = seat.grab(
+                        win, Gdk.SeatCapabilities.KEYBOARD,
+                        False, None, None, None)
+                    self._seat_grabbed = (
+                        status == Gdk.GrabStatus.SUCCESS)
+            except Exception:
+                self._seat_grabbed = False
+        def ungrab_seat(self):
+            if not self._seat_grabbed:
+                return
+            self._seat_grabbed = False
+            try:
+                seat = Gdk.Display.get_default().get_default_seat()
+                if seat is not None:
+                    seat.ungrab()
+            except Exception:
+                pass
+        def focus_poll(self):
+            # Proof line must never stick: YES if seat-grabbed,
+            # active, or holding toplevel focus, else NO.
+            try:
+                yes = bool(self._seat_grabbed or self.is_active()
+                           or self.has_toplevel_focus())
+            except Exception:
+                yes = bool(self._seat_grabbed)
+            val = "YES" if yes else "NO"
+            if val != self._focus:
+                self._focus = val
+                self.update_hint()
+            return True
         def raise_self(self, *_args):
             # Relaunched from the panel while already open.
             self._iconified = False
@@ -1166,6 +1212,8 @@ def main():
             try:
                 self._iconified = bool(
                     e.new_window_state & Gdk.WindowState.ICONIFIED)
+                if self._iconified:
+                    self.ungrab_seat()
             except Exception:
                 pass
             return False
@@ -1224,7 +1272,7 @@ def main():
             else:
                 return False
             return True
-        def connect(self, *_):
+        def connect_dongle(self, *_):
             if self.elm:
                 self.set_status("Already connected. RESET clears a run, CLOSE exits.")
                 return
@@ -1306,6 +1354,7 @@ def main():
             open(txt_fn, "w").write("\n".join(lines) + "\n")
             self.set_status("Saved: " + txt_fn)
         def close_app(self, *_):
+            self.ungrab_seat()
             if self.elm:
                 self.elm.close()
             try:
@@ -1410,7 +1459,7 @@ PAYLOAD_ANONYMOUS_DYNO
 
 install_payload anonymous-track-times <<'PAYLOAD_ANONYMOUS_TRACK_TIMES'
 #!/usr/bin/env python3
-# ANONYMOUS TRACK TIMES 1.4.5 - separate lap timer app for ANONYMOUS OBD2 OS.
+# ANONYMOUS TRACK TIMES 1.4.6 - separate lap timer app for ANONYMOUS OBD2 OS.
 # Manual lap timing (passenger presses LAP), session save, best-lap history.
 # No OBD connection needed, so it runs alongside anything. Timing only.
 import os, sys, time, json, csv
@@ -1565,7 +1614,7 @@ def run_gui():
 
     class TrackApp(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.5")
+            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.6")
             self.timer = LapTimer()
             self.track_idx = 0
             self.pb_flash = False
@@ -1790,7 +1839,7 @@ PAYLOAD_ANONYMOUS_TRACK_TIMES
 
 install_payload anonymous-update-portal <<'PAYLOAD_ANONYMOUS_UPDATE_PORTAL'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Update Portal 1.4.5 (jiggle fix: button
+# ANONYMOUS OBD2 Update Portal 1.4.6 (jiggle fix: button
 # border 6px in both states, was 3px/7px) - progress, proof, no fake "finished".
 # Old portal piped curl into bash and said "finished" even if the download
 # failed, never refreshed the installed version, and sat fullscreen forever.
@@ -2157,7 +2206,7 @@ PAYLOAD_ANONYMOUS_UPDATE_PORTAL
 
 install_payload anonymous-obd2-bluetooth <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH'
 #!/bin/sh
-# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.5
+# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.6
 # Installed as ~/.local/bin/anonymous-obd2-bluetooth and shared by
 # Bluetooth Check (--interactive) and the scanner POWERHOUSE
 # Bluetooth Pair / AUTO-DETECT path (no args, never prompts).
@@ -2379,10 +2428,10 @@ PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH
 
 install_payload anonymous-obd2-bluetooth-check <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK'
 #!/bin/sh
-# ANONYMOUS OBD2 1.4.5 Bluetooth check.
+# ANONYMOUS OBD2 1.4.6 Bluetooth check.
 # Josh 2026-12-29 photo: USB CSR dongle (0a12:0001) detected,
 # controller present, powered: 0, rfkill MISSING, bluetoothd
-# running. 1.4.5 actually powers the adapter on: installs rfkill
+# running. 1.4.6 actually powers the adapter on: installs rfkill
 # if missing, then runs the shared wake helper
 # (anonymous-obd2-bluetooth --interactive) which logs every step,
 # escalates to admin (sudo -n / pkexec password box) for
@@ -2586,7 +2635,7 @@ PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK
 
 install_payload anonymous-obd2-bluetooth-check-ui <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK_UI'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Bluetooth Check window 1.4.5
+# ANONYMOUS OBD2 Bluetooth Check window 1.4.6
 # Opens straight away (the old button ran silently), runs the
 # check in the background, shows one big plain verdict plus the
 # full report. Arrows/Tab move, Enter opens, Esc/Backspace close.
@@ -2606,7 +2655,7 @@ REPORT = os.path.join(HOME, "anonymous-obd2-bluetooth-report.txt")
 
 class CheckWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.5")
+        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.6")
         self.set_default_size(900, 620)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.running = False
