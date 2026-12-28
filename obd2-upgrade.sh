@@ -1,334 +1,201 @@
 #!/bin/bash
-# ANONYMOUS OBD2 1.2.8 - ADVANCED diagnostics: live graphs + min/max/avg,
-# CSV recording, supported-PID discovery, decoded freeze frame,
-# readiness monitors, Mode 06 test results, Mode 05 O2 tests.
+# ANONYMOUS OBD2 1.2.9 - Bluetooth ELM327 fix for the Vaio.
+# Enables adapter/service, proper pairing agent, rfcomm SPP bind,
+# AUTO-DETECT now pairs classic Bluetooth instead of wrongly using BLE.
 # Diagnostics only - no keys/immobiliser/tuning/flashing/odometer.
 set -u
-VERSION="ANONYMOUS OBD2 1.2.8 32-bit"
+VERSION="ANONYMOUS OBD2 1.2.9 32-bit"
 BIN="$HOME/.local/bin"
 CFG="$HOME/.config/anonymous-obd2"
-mkdir -p "$BIN" "$CFG" "$CFG/backup-1.2.8" "$HOME/OBD2 Reports"
-LOG="$HOME/anonymous-obd2-1.2.8.log"
+mkdir -p "$BIN" "$CFG" "$CFG/backup-1.2.9"
+LOG="$HOME/anonymous-obd2-1.2.9.log"
 echo "== $VERSION $(date) ==" >> "$LOG"
-[ -f "$BIN/evadn-obd2" ] && cp -a "$BIN/evadn-obd2" "$CFG/backup-1.2.8/evadn-obd2.prev" 2>/dev/null || true
-python3 - <<'PYEOF' >> "$LOG" 2>&1
-import base64,gzip,os,stat
-blob="""H4sIAB8RMmsC/+197XbjNpLofz8FhjlOyJiSKPmj3XLYe2VbTrzx17Xc3cl4fHQokbI4lkiFpGxr
-M71nH+I+wX20fZJbVQBI8EtWz8fO3XM2OS2TIFAACoVCVaEK+OYPrWUctUZ+0PKCZ7ZYJdMw2N36
-hvWurq9+vbz+OGDXx6cddnP9uX/7E7z2WbvZaR6yBpt5j86Mub7zGIRx4o9jFgazVRPK8hy900+9
-q5P+aZfN/GePPUbOYhozfQ5VzZ3XlvP8aLKTwScWeeMwcg2TxcvFIowSz23cnJ8CGNePx+GzF61M
-5kIe13PZJPK8f/PgjzP3TCjpuH7gxTGbh4GfhBGAt9pWu2W199qGCSAuoRSzDqBljVHoRC5LvDiB
-cvFylsSm+LzPrjv0AVK814UTYE3QBBZ7iezOQZc9e1N/PPPY3HnyWnMoOWN3v96cX/3IJv4r4SNJ
-PGiCE3lsCkBmAGW0YsnUYwt//ORFAMpPYm82YfCV+UHsYWfhIQkp12Xv537r8vq0f8FG4Svznr2A
-+RP2Y/LEJuF4GTM/ZjNANUtCAOWwFz9wwxc2gnYF7pGoBDNB45wZomc8c/x5zEubrLdYwGP0AniI
-2ZO3igEQtAhgvUx96Fi48AKT2uawOHESqHEG6GXxNHyJIY+TsFW4ZMlq4blNdhUSjJY/n4cjf+ZD
-b1oAKlkGfvDYCt1w7gE6JP6sLuAlQjhn57/0TwFdcydYAv1EnttaebMZdARQ440TPwzY1H+czuBf
-AgOHeIhWLB7D0AcATQ/ChHDS5UhxZmEAtABdGE/ZiwNYCp792B9hhwLC6yfHD4G8oLULx5XNSMIQ
-CQSGernwGIwrDJvLPAeA+DB0LA6haQsP+kwF2AKIJvb46AbYJBa/ONhswAVOl2USNlzo8Tjpso+D
-Y+hM5EP39JOfdves1slNp229ts7uTs9bNxedXWu3dXJ60uidXELDjmdLD5qTTKEZThz7Yza4uWF6
-NBmH8zmRcZbjos906JrzhJSBbfKCBEB89htnPutfXO523jH97uSG7e5blmVUD1NpjPw5TjwWxma8
-is3HWTgyEx9mWDLlU+zRjEMgrsSMl6NFFI4BFWbkmX+Ow8Acx8/mOJyJoYu3kmjV3WLwnwAKFcx9
-gJwkqy3vdewtEtanP5CbZxQ57CsYSNmUR/8I/jUj77elH3lDwHcM+fXvYOC/M7/bbVrfGVuTKJzz
-TIswxum/knVCLvPHC39k/ug+bW3BVB7Yv1uv1l5X1/rBI9L0LARS2NbMmTMfuQ5zzFHX+b5tWa3O
-/r5hQt59yHsShjMnSNhJPl9jz4JRgTwHkGdwd3bHjtsFWLrTaHcODYKIDwjxHeS+2Cw3Aj+G7Je9
-G/Z04+SrJ2An8PX25rIA5vvO/sHOyGjtUZ5TbN7CA7J+mremRSBYRx9y3PnAkR+Z4z7nc7Q6jQMO
-5wxynQcJsL1KTFivbYvaesYeW3FNi6BrVGW7jVVOozBJYJKtGYA21nq7hBkMhMjiQkYOFQF2MN/Z
-EpjxGmC7u5Dp2InCamzudbD9obuEJn2q7wDvwR6Oem8+8r0ayrBe93F0rv0ZUPZ8UUs9PdlwYi3l
-ln2/S3hAooX16bg9aBcaB0MksbqfZupUZ4I8ByJPZx2gd2mmekCHIs/uOkDv00z1gHoiz946QMdp
-plpAHSSqUx9WxhcfeOTl+QVQfD3FdCTiIwfGqIh3nY+5Abm/t5rWu/dUw26ujAs8aZysLdrmze+I
-4XvxQdKgMeT5a8t1Wgf7+7v7vDDSUf/HW4YLARdL1hB551Tk9mDBijZgMR2c/v1PwGMWy+hx7Wzc
-xRn+2YnmjeUilqtlBUfZTUci9oOxWFdrBwPyd9Im0CSoRyjyNKwAUXLiJHxqEUJPaou0LTEhd09z
-pTqblMLK+oXKOhtVdlaorLNRZXt7tOLIgd6UTKAgTv5bb+YkKGYnb/JWrOudyoWP14383qGa9WQ9
-WJz0vfEYeZoHIig7XQu5V8jdXw/8uJD9bC3wkxw2N8PKKV8OvYyNwNJYR7p7fZlbJfXaAgB/v6cO
-lENdWdOF/X7GcxKPXRSWcJWKOpbxZev07sT+XbsBBcjSurQcj/1ovPQTzaTUtkiNnODR42ntXUg7
-792RwC2SDiGpf6ImdTDpbgpSWohqgWZuYeoulgXOFqPoftzmWd9hJYNVDKQP+pATZB862YcIJXXx
-YZcaewujBLLc3I8nwFl5BbudffjycwCCJwjTQRxGvMAuJp9AJ/LJewjnxJmriXvUZ2SJE2gkT+rw
-fIkzg8YwbzKhlmCFe3vYRmJG8RxEe+zAEy+0vy+/zBzklOmXfWo+F7KUivcPlO4+h7PEwULYBKzo
-HRW6gy4AKw2DJApnUOqjGLgL1PCQ4cesf3IpPrTzH+7kh07hQ+94gHWcWBahCV5BMfKAhC7OoMCx
-ZdFY9vxo5Dym5PFl6+b2+u56YN9rFikykLXN/rV9uG+xm89YU0e8fbr5DG+77Hxwzd6Djt3owOse
-+/nzDdtvjJwlLAnaPr1OnJgI5YCd9K5Yu91CTJnaO3rtvBevh/JrZx9f38uv/LXHBr0+1Px+9732
-sHXc+whi/P3u4Z5lme8P4Kfd3gcBwNx/Ry/v8Rk0K/j8sPX5/Ozcvtc1SG22Dw6bVrMNELlOZGbJ
-7epkyJ2mbkEyiAFrIFSk7mWpD1ugvzXS/1DOdoBduKrhpIsLsMcWThSjAUEH9SxpoEHCcw2l7Jbr
-TdjUex2OVvBRjwyuPkVesowCdu8Hif5qtg8MVPLZK+jB8Kk58QNgljM90u6txvte4+zh984XzdQj
-Bpk0zWguFwsv0g1oKIJf+K4Eb6KNw4QEUY+maacwbxh9Zs4E1Db2A+bZAWZofWA/QNYPWCtMe9BE
-UX2erUysBhW7JhQnMNNXW+0DpWGDfWow8iZ95gX69NVotEXNpE1C11/v/QfbTqskUwUm7rQhGWrP
-cuN/rk3fOt2HXDIAQgi23aHybhcyuvft7gNj3+TsSyxYzkfQR2xpDoJAuKtin3RXicBnB/R1QCA8
-ExJt2RHXrsTvlmgXWjZcRBgk0gtgBJXXbq4WzOxAk62HIzbCpj9gWcSZa3xoM28We8ziijWo4rIo
-wrkHuA+QX4f1g1daUshL/UmNckNUt6HVIyf2MopAptUCPmS1ms0mG/nJ3ImfWOMD2s5YqBTHBsQp
-EeQR0eZAj1i4TGwoqJcxwrv3w17aQMhaRTq7nTzNuPd+q3X48OGD/q6h+9uHhvFtu4uFm47r6ljt
-DpCPoQ4lQh7c9G5/Hl5eXwFPlIsFcKSfPAe7Ms5S+HJBjB7eBh7wc9eJVszxcSXotU4A6iTyHz1o
-HubHBVOuE+kzTGqAi0m4VgloD1sn15c3og1Xlz+dqNVeXb+2Bie30u6JvD3EVYCk6CUuoSBoADN5
-Rildfey/Tp0lZHx0YmXBumQTf5a2oPXp013WCiQCbn4dpvZWTts2KLHVlN2uJuvSIGb0bI7Mseni
-TOzuAV2j3TG27x8kCKyNqssGl7I0HeBegQvaOwhr+njqgbDgCQsP2g+NLtuOIfMAkAQDByISLJTL
-IIFkV9sGzexKQ/DOt9brocWnjnZ9Bmslprw7M8QsgfTaivkISIPp3U/nA+ZGKOCNVyASdjUOApbn
-hT0Kw5k+AsjWIU/Ngzp/BFBo/kQLKzYcWwgyLA0qpuuuDyM5M6jNCFG0eAArxxPTFx6KEoZmKEzV
-DJCTwfTwgJt5KEjq0GYpZ3HxMiVfrAtGJEhigJGbRqMPH/xv23n+mm88Y9uNTifmrcZKkUjvGNLw
-Rf+urwkour+zB1NQNDz9KpqM5WJb0n2+l+mUXNs5gpBv+/jv0nbXJTA1DRcMmMAaP9idbqkGPQiz
-XQq0WBJTTNmjoeV4EJXeujw/HV71LvvcetnuSjuQhla5jnzt0OuufN2l1z35uqdxa6Y0/dDrgXyF
-sltkmhTvvPChfKXCnbYiMB8TgE5HTaIGdHbVJILT2VOT9jRhICAmx+GA+s/fCMQutBJZj/h2IN74
-t/egvJz+JL/1xBtv/+6xeKVqd0/EG7V+ry0k97GzgAVponF7n5Dm0ZAOst17C9U2+LBb+LBHH7h2
-nv/SkUX2u6oNhSsawDug2txqwKjh7zrFZN6DQ8iuzEXRzcNOIZVQcbhbSKVeH+4VUjm+ewBYTHf2
-6AUwSWaYu9fJkserGdXW282lUV29vVwa1dTbz6WJeg5yifuU8V0u7YDSDnNp7yjtfS7tkNJ6ubT3
-vJLjfKstynmST+R9Oc0ndkDJIekMRewhCl7WQSpAg1Ai9wn5XmTcREWky/YOGExBdgf/PvYG8AuC
-XfsAdXz8dV7bB00CcBN5jWIByHqIOQ8x42GT3dLExh21mAQj1x8ncZ1QzCWhe1gIfZuLcnyHzv9B
-iMZlufgPNpmmmb9jt49IrfSDZSa3whKScHm4rcjD35DCxTvNAlBiY/Y+J9/vHRyhTDHBfcUEVUm+
-ozYJcefLDx4VSLwYbRguF8DuvNdEQG4BCzRIrIXWJyvqPSoSkTd3/CBuqn3B/mFbjQ/2e5LP9TTF
-hhQAkiV84Dnw+f79g00IMKScIYC0D40855+DTJ7Av6UT21TSejDpb1v87eTVBRhHm4Dd7z788MOh
-8Rd6RhllHogP+8qHA/zwKj68Uz4c5sGSBMoXh981aJPWxYZpCT5h8zRon9aFH1MjbULrwh9TQ/NS
-dx7Ag/MKD6+mNnYg5S5ael+MvJoDdGClKd4sj9v9SqQUEfJXtBglurTJAp+i2QKJou0CjaIDZw4s
-q+UeHCgdABGMjUACfSrK6jiv+YweIvVBF8dizHEpt9NFtPkImgV8vKfWQ81SdNu2Or9o29kX3ozw
-yRZJgfbwA3/m/ZJv2I8HtTUayJo6MgCESFwAH0AGpXIgXpgwP+Z+gpJGs4mCKShKJHSk/STpQ2kk
-PSbZo2iBmTXNzNoCknxvMCBxJXwSkspZDyTjFiIK5x2vHmQNRBpXdoduMk5ZYV6M75CcUSvHd2g6
-oiIKc48r0/eoiVtGWcDPMLTtbv/CMa5rNyfHH7V7AvHhw4HxLVCHeAEhcdfER5CWz0yEy9uMYnas
-AxakkCfahSlprbplwv85gQrdTngxE1AlnuLlnD+1sEf0ZGxtUT1ozBoCF40TfZS3swAVOUkS6XJf
-WztGVWJkivfmMVmoDGyYSJIq+RZt77MBeQbcCYRDXcOhD4Q4HOqxicKgiXXbHEo2TeMmfrPx5yhu
-Uhb8Ub5PXBuqRycOncDAy/Xw9vTz7V/o6er65O7uV/l8dXxxffKzobJe0do8Z3Bs2a9kLHuOVcES
-lSSrJijrkfPCU3Ll4oWtohAeoYQDE96OF0cOsEz4m68IGIWNP3+RFZ5AC3sX2ettv3daXeTbf5eZ
-QEfoXx1n7yeDu+ub3Pv5H/sZyMFhDmDW1VjpajqydyeD3tX1Z9PBzqdZJ7NlPC1mPL8+u/g4+MlI
-x/gl8kE7iU0X5gbkEK9YyM0yoX4NeRK701SHHliujbvgTfzRjZ3kCKWDkRAdMulAyfMDlMkPZOqW
-of43RorhtWJT9qz3B0YpE6pQ5aJiSdixx5WfUNvTPmionEEulXOnveKmp+NZOH4CSeL8uo/bll3e
-i3jmeQsdxOxdo6rQ9UBkzoPNFoUmt1jotBUa25r/GISg8GaoHs/CGAZAwTIZywAd4kuOostmsgXM
-ZDmh78aL6tk8DeOEpnRuHqMrjc39aZrjCC0/OEsC7j+j61kh8sHBod41jngxnG8iEZDTqSavNCs3
-/P5z6Us0BtaoZ/2fQV4CzwJpYtz+KylKIIB/3ZSijmfeXaqbHF/0yZ6un52dWa2zs74Fq+Bq5hns
-2XcYdwYjyRxkaVC2Z56bmVnz9Oi4bqSqDtxZyolXwdgP02RyqxI+ZjzHMb6czNDjRaFjUc4Wf4FE
-Z2G4kK/NwHsZogtjMsRkHUl4tJwgWcETtsTGnxQeFaMGA40vIX+eJnBeYv220had+gPLyosDyonM
-0RSTSS8sSM2X8dSJyMkMGhClL7lcaFaKn8dIVyk8tJ36Yy8uEynmRn/BAMs0EaIzhjXA55s6lYS7
-tMfT5nLpu010HYx0o468NZrSROFQYhHBuh4lPipmIGeJzqCvJ3ahm/ZOAK8DqmsgK/mTVQVY3A1C
-/lD+ZIgqo2KV0SZVLpvAKmLcUNe1yWTS0UhDy6d6bc3YuA8FgO11AOtbCIDE5/I40bwtEBXMrCgZ
-cuzpoqTcjZ+abpelEoOpAZlrJlH7DpekXcMoj3MNB8joFadNM1oGwyXo8rMhWkJnHnJ5Pj9yshuK
-wAJ/XXRRAnnzFovNPWJrOjERNwweZ6i8L2E8R6AQBCEtHA76yuapV6tcWjZpnEQYFRs+Ak6GCFoX
-rTNdVC4XIBV6Nil9xtcvT+uXJaJWWhzEDhqNRJGb1Ldf8q9UBNlXUE0bVAivbjlQuFxho2rtGvEm
-OskXXvC1TVeR/mxeKZYkNDcSOyGWDcJI6ubbvIBXXVnT5jggYxPnQmFUyEWGly/iVgy+ro93tD9F
-mgFTk3BlAK8WSMFMNNwIOasPm4haUBQmoVJXBDjHpmi9uz9qJkhDLH3vW4Rz8XaRexvk3n6yNEMh
-YJnnRtuh6gisaF1UHjBqsVzEuSkxCkfekLt564qQh4vCCOmOHBbyI52XmGyhCXJ1bYRahcDcCHuK
-qIMm2QJT7WZBeMJ9q2ClP9Hmp9zGp+opSddAaMBdxuNT+P0A/z61m/jbaeZ2dwqijmiMGQHLi3zg
-M814MfMT2pDQjfsG321OvworA1aVb12ygciTs1KqFgNC8DIeDbExsZQF6EVuCmI/F07Ce9pyvecW
-H4rWaNXw3db30FNKBS314+BYfe2dXKav3Mc+9/Wy972moIfqITZC+zQ6Osc38UeH2ot4jBaoUMGH
-KY7ZDB/0RWnUooVkTdQjYlhQDB3CcGt1gZr77fD6Z9TVP8NfoD7KKM1vUQEkGfcKQMtF0EYLrB39
-moDFk4kY2YnwFn3BD97rYuYgBNBjY3VQCJYwjCRDwBTKQ3o8dgIbTY/SeOQ9p8OTo/YsagB5nH6v
-RZMnqA+wvgxGyEHgaSRDHLSHTO8xx84CGuAN4W0BCVRZPdgUxjhB4AuUsOBvGCgw99fDRLkAulVg
-aW9U1GgI6OjSBP8QQrHedqeqYjPxXotNoDXmjRrFELzVLwU8TFhXLkWSrslYz1Wo3CwvGIftyGvO
-nWQ81SPtlCr+U7yjC3ei7sPv7XdfDExpfm9oJoKQzAGW+uZ5ifznXaIUSZr6vPkYhSDRtA1TPnak
-wLRGSJJeOACKUyasoU/xMBy5tIWbN9qljBI/VfFKziU5x/zUuDi/+hkf5N8fYaGBv+cnvVvOUfmH
-tGfaz9dXV5/75/DxZ/SQG5z0ruDP6XnvR9xW792eD+56uN1+/gtWc9GXgPv9m34Pn457Z7+gJ0bv
-6uL6Cgth6NwF/P3l7voa/346P+1f3WlkoMw5lMmwNPIOCR+XHu6QYGQebff5YxPFPJTmIx9E1GhF
-8WsR7cCUnMswKmYoAGZsF7gYzGvJ2HiE3BK4ra79ewsFAGC6MYh2XssJwmA1D5dxA0ah05KAmhgn
-pBmmSggahR1uUCxXSrbhz6Ef6PLF9SMc1fTdGcXEeIfDCYiHw6FhmJqE2Wg3281D0aBsIZkQh6eO
-rlmwXRvLNRFJOplZJwujRN0ubTNoiORYywzh7tYGcr/I+7so3f1d+ymcuV6ATySkjMPZcOoHCfpw
-LpOQTfwoTnBRp3BEKHH/O39EH1dY2EI3JDcPVOm1bvv9u0NTS0Kt27E61peHL2aljsW0u3AVJs5f
-WWsUzmaOUufBQVrnO6jzy5etT/2fzk8u+gO7QG5SrErCIQyKjkgwV56jbNPeChnFD1zvlQdOctdV
-JPIEmBy5r6KO6sxenFXMYmfigVg19Sl4EuNTGehrUDA1kcxtqkh6Q6paOcnmKxv9KqkZNRxpJbZo
-YfBXtJavfmi/f3+QDr0F0zryGjxt7qxonR55PK4W4wth5W2IWSkW5TBqAbOfUe6RRzuzGHJ5F60w
-VAv72NS2FBmQnD3nmd+nrkEf0Y13soxDsSD5OCjP4ew5hI4tx08xDiCtU64D+qrmP4NGA3+fvOAF
-lvspDaGHTlTI0nEdXWCw4MifJVSSVm3AjQezDxHh0HruSuCqaCQQ0bbIg+55xfPQOHQzH98mO0dF
-VvqNojI/njJJgRiryr2TxaYvjE6GBIn4jmXt5fbGa7DDp5WpjafeMxCsh116nI8xBRQhIGB8dEOX
-HOX/DIog5Y1WoBRGJelZdK8DvYMeZa7STP/xsnUZLpwIhCwHiPMEQ1WFGg7UOEm8gEFVT5S5wYAZ
-ui8YX0q7dIKWQUcGLR0HBCg367O0EkGnuMlmntJbO9eOm89oOcT9fd6GDYBW4wxI5yl+cR4Jb87S
-9ZGunkKMUdFiD8MCQOCKYsAoSnNzdLefe9EYKDcm2lk+eiFmGvtJFBKQyAucJVHTxKfyzmySEinK
-TwsPaerZWb5OYZLU4X1f9Fe6nTO9v4zCDbsrYOwKGJljO9P/1Vm0fgb+6QQbwMrT4KE6+ZEmG/Dz
-Dm0sAWABg4eRoYCQTiB1kBZa2PoRRvguwpiilw0BWQA6EC3M3OmZjjXt4JYouhO5xRY+xQCBeCpI
-WrPVMFktgHvoKBKaUIk5nqZ6VWzjpqhl4iYpfsLtUMxnKCo7vt934evDzni6Q2/w0n1AWDtYAOAp
-tY2ArmEdHntphZvUlvp7Qibb6qp1m5aKjrQ1oJAWGtNoSwPIJ7603FBgvP5j8tT8TCHz2YJyt1qo
-Af0mBdHT4JjSkQq1JQqph6WO5kOCgfBYZgfzNdnZcjbj0ekmj6pH3Nea4BcL1Y62JEG0mWZIQAb3
-bK1w+EKDYRdkd3JmDIBnw78j+NfkBwDY8VHc5GNtW/A4pD0jeCFzG24keajCjUP0l3R1boSD5Ena
-DbLVY64EQ1TQ/ETrMTZdfKADBnTSK0TKE/DIoTMC2tbz2swofLUR88fhqx5GCIxWC7ttInVguw6N
-I8hEUEbAp7xo+OK7IL+1Dwy+U6DD5wxgAqLJzMate9q0F+IWl0TM+weDi/XPyLSkoHEvBKqHJrlP
-xKoJDauGhjwNycJLRHLhjLyZPsNfm0R5dvyrhMVgMMg/lyiAtViRbhjTt136GJsMnzjhoFFdCuiG
-tk1tLzXPMKlzILDSqIjfTtbYKHxJkVlAn9IHyLUGwNre4hEUXS1fv6XSG7Z06FEj+gGwP6IVnkgj
-uID1zKPlNRritNS1DFle87HJuEQLiONCJjzg4qSV60j3cTTONrNw0++H5GbEbfiSvLkhCnezQWqJ
-p2hsLHRWAjZJM6Yfa3PM/Nrv3a7FDA7+cEyYAdF7FMIY3SECEEH8m9B4BV56wYoIRuk6Eu4qi2VA
-idkEof29iZEwrBIMaNr6yii3gwbDGWOkoW4pTViH1PXI4wDq+v8mYeGxJuspCydKmbR46lraoqNY
-iLhSnQfpy/ddJK+f/NnyVauo6W8jsCGf2NV0xiuoJjTQnr14g1lM+apBCEqOMaiBIF3AGkUhDkgP
-6YxMnunjHfD0T773olOzbLVwCWTyLKkLRO7lPNBVACc8SbuEnJpJhO7NZreQ24u8iBM7tzhZRhVk
-4NTD9IwXWPXK+I+bYTDE7EpxzvEGY9QrPZcv4EgaL7Q0pNCNI0JYbiBeatFHA1SDP1PikDLVIjED
-UYa8GRpJZf4aPG4O+1cUL9fDblfD3nSQMH8lgLQATIsGcSCUM/J8BvVRdRGOXzp1o9yRwyzgV45z
-p26gXS9x/JldYkckTzm0LJno0RzgC9aAB+YkJPN57r8wEg/9hAc1gmrrLBjJA3e/3vRPU5GggVkA
-b2hueEbvi3ILiH+hHj18iZyFkJwKE17mrVu7R5ut/qM1yz9uTiZJGKRm+tQSjGgxJ+hDwu51LvRQ
-KJPoY+XwmTKjio2KnHRgFLdCGzUmJ/xP125u+5/OUeqthLWIvGc/XMa85uPeyc/572K/yXjIa4kj
-jjPqtxh++gXEKcQ9Q9kZqHQSYDqOFrR8SCdMFQTaHB6lEXsEpQrLwKiOJhEdSAplqrwjqR3GoEtn
-gWkVJCIL162jb4mzBYWHxNkePxFrDsI7vffRqCNO42rhCFLqsVToGKp2TPfmi2SF9Rm8UDzmH/Bl
-gHoNqD7xUxIu1i36hGD0PwCKTOWzVNbIVtKUzZsZJ3jYSYchR8u++eLmg8LUego2hBf3zcEmn6Al
-benev7gPO/oL2XiH46k/cyNUl1BQ8GNyvwpA4X1xOeMNQddB05nYJAXdpLzrCoAzKgTtsUHBfg1y
-nEJWC0lGscFpfmpxww9kdjEbXkzP9G0fpx+Noe6bqquFYukpN5rPk4qGqvV6SCAN7gzz9XXzMcLT
-k9CupFtycD2Y1p1szIvWHtW1S+PjnkdWoQV61gRBgAZ5kSsuAG/g/UgRiFHNnYYvQ/SorNCWxUls
-9Oy7r6R4i9qtfM/npAvqu3iIAR5bcJjz8sb/8OAy6bA4xMVvHou+YZ/Smsy0Bqoy7WPnIfOnwHmU
-dzexU03gMVUQuDBNblSZVlK0kEmBOLHtLBMnbDSQJ6obD8eZWu9vdqrWYb28wtTDQBjdj1aidXq1
-qNukI1b0Aj5Rs8y258s6dbdI9L/RWv6b3C7HfLIFZbL/hpvT0LzBlXpu/pk6eIILo11RZNmcmdJC
-RzDpFXhjCd78NztTQOpRUeUli+2d/4ajhE9opIU3rOxe7L48yNIcMZUWkHv8+3AvDSaAnnKsWAnv
-YpHjZdWxKepCKQ1wyvRcEuZzlMDtJX5i1+sF2TsMaG5r3k9SkyDBufeTh3vrYTMyqySbEoJK5KLS
-h23/lpJK2hD4Xpwsv8lTL1KECL1Gj83vhyo2IM2WE1miK9dlaih3wCz17A82JhXdr1KDHy5leesM
-FSP9qmC1wfMTEfmNtlEyGW4y3oUP8ZtdVOb60dfOiZzyVWIKcqaITT36K6b6G4P9DZCtE42n0mbn
-gDYSx7Q/x6c+j3/kQprQF/hmaIlmfqt2Fp4/fQWryhWsmcxPylTu1orW1KIaVkExloifFWHrnu/b
-Pvxgr36w4S0Ja9tVPRySV2AsHIW2zZ/MrFrD1LbdBp29kFZlymoejIrtna1N0JDnaaUpzHdmsJN6
-TQermSDHG5adZ8tFCYX1HLQCLVnxDTAhGQcWKHEOhY/W6e71jJQ6kzLTt+YqxVGqDFeZvXzjPIWA
-e7p22e6ORnpStn//YnCLfd6zwMx5Fhgp46sabuFyqGxZuq8mbv/bRd8BbJtVo4xzAyIRKR0RAloL
-/iGSXZmZSwCdMWFiI6kOxV15PAV9M0B/WtJvufiVDVCFMIPiE+Yt+FdxpNeuW9SOkyXQ0VzLF8yZ
-omqLym2jqr1TwhMnpdXfibSArHI1lYnnjUVPXfjqGDdNSo1p0qWrSnAj7t0gMIKv4znOZL1k3Pa2
-hke/sVSoUwk9ykjb5uEH86cdaJgiHzwRCd3jjs/8ycD4ewXXxbEgalsV5QnQVTixKaaUlA5Tu0jR
-rzxXCeYq+i/VuHQBO5v4j0W3LFlNo+DWVdYqMWcZXc82pqMDcYVM8px5TQEvAKAF038uE7ebappR
-KSaLXHxrpXrUMNLXvo+AFmnEIx4loOhFnOMaD3Vjjrsuz/e8jgcDi/P446rdF/zSJIclPV+sovkV
-HOpGoL3LUl7VUAyRqo1uW1f7jggyi3g1yzisakWm9hYWiDeDVkrtvwpTAk1dFclMChpk0lTiTMhU
-WMdMVT5l52dDreRHz1ikKCCX2khGMTp2LbUK81U/k/CgpUVckPGPoIh+6WorKfKAWySPRE40Msms
-RVUJeu6bZM9RPap5NWhQ8LeRf+QMWTmfZcxEhgXL7PBoBe4BQB/U4FM0YghPkLxG9OevMZuNk1db
-mMEoFhEjWPnSU2QGf7Z5G7pYBm35Q/LN0DXot1b0Y8czHjBb5KExsj5njb2N77pWTPrx1FaNdtX6
-9XhazS3G2Nnx9M3OVnf6zV4Xev9W9wE6jUo3Zz29p+pAzoqckTBkZhTm0W5qnC1Jkv9yyhGUYlty
-h1Mw3oxCFZpZu8ZgfGbc9MTmLS385FGgVVbE94S1YvCQMHDnp6c0i9Nhbt9tx9/hfgEZ7WG+4mUZ
-QMD8nga60kLs6SAsQx7phfbDTEJ6O4hK9h6BiBC2zGWq3Fvp5WTnnK3ylaZtSPVtA0Fu1enuPPpU
-lCYPqTQphYCOVfUqex7vXZW1F45WqVHu67gGPyNj/CQwU4eWIm/O4yMlyHyjC6jMPMnexOZ/N1TK
-GEFs4pogQb5+CPcuEcDseiBNhKt0dVEt0PiuGqi3ak3L7X1LsS3z9UzYlPFFtSu3FaX0yQN+Yr6Y
-6jr1jfRPkxfRoIhJYabkfi0uq3kMEzpBCiAwnV/gEsHQ5uCIO2pwVzUOhb2lJa5tERFM/AId5W6d
-3CFSj1ksLv+qmYg1A33AkQopgLl0ekHGHQVI7CX2cWt92G6sjkya98n+/Uf3qflz/9fhzzfDC2+S
-dOU7vpjKx1t0sk6/0ltum1TJ+nGR5vu4UGGchi9B+glf6iDQ5l5WGXX5CwmFHnYYT5mSD0YNTodP
-3nMiUGrbOg++NZ+y6ZySs5iJmF/Jd0RkiLfsEA0K+ourK0DOzilQkVbwXAmc+epKJyx4eIoAxaZi
-AJ68+cgPxrMmniU5ChlJAHgfA+7Y//Ubh4ASzE2XK9E5SGs3AJFeMSNAL+0eVu0KcpnvKH8YBVTJ
-o5Xk6NE26/DCzL/fpu9n70kU9EFewbD1MruRUG1bFumDlLogHiaF17fL4M7wABl0txxin60RefLA
-sQLe6CW4jcJvzuIHT2R706XzH9a3J4cZZXLQZKicenymybc7Z5Q+nw+uKSsmFiXfZTR8ce0K4WuN
-hMoLmaqnDqeJta2uD9KlCYEopD17wQjRacVUrs6CulexvAMLP65pIHTGTB3vqppWRlxK1OqCXmow
-LuMyT7ZOV4nfukJRWBuBhyIfLOIB6meqX36nIxHzzTBq9P5K7MHY4BHMfiC27xDEEcblINo84BKm
-vDKMsodBni4Tb2G3ywSYo7oSoQmPgEa7QOPqhu4Ogq4m92/ExXMgqUZ+wM9vIM/zx5AHRSk3yVXd
-IqcAovvkdL6d3kIiafHr5BpivZ46uA4baHOgVdyJCS+j5WO24oJ2JVcHz9TQ9Bg8km2hYBsWRxCC
-xGsDyijqOXLx9YO928lM9GRNS7xvCZeXoetPfC9CFb15cn11d3t9MbzsDX7+S+kr9LdNn4wyq4Ym
-2mgu5BtpqCsLyyLXl8tki+EDuJyQw4v0YovxYjxhtWQcZ2zkzcKXshpbReEVFatjzgWdKnNMpoIA
-sjZjgHxhN4sLf5pAHSv5wnwlWyv4jODS5s19xZ2qurEbaPAIahEu8JyTdSCe/mDnOkT4JOe0ylI5
-bUPEiPQWi3JkSD5o4+sDNrLbMnO+gN5sLsV3OoQFT3iNm3g7ZhqcIexDMhtuGgFRDCnUXuapEjfj
-JkxPvALP/v0LZKHLNod4avp3tzeX35EnCx7FqsaB8BQKkpXVpcdRywR5WwVAzaZ7zN2XT+L4Jgqf
-fZd8NyCVLMt0TcAQo4v1kaYeIUb4/R3lAYzxDtzuN9a+dWi9+yJmUu5T2+pY7cOjcTgLo+43njOZ
-TKwjHh3S7SxeQS+Y+S77pv1+vPvOPVK83zBHI3Jcfxl323uL16MJCGGN2P83r9t+B68LkDgBCd02
-QJE1d6cYkpWv/92e1XG+qEpttDJJgByFr/lejNr7bavQVKXWA6goOzsevfB+F3ndw8nEOyjmpQXo
-GSSEfC3v2pY1krWM3k8mbkctua/WkoCM8QaE6nZKhHCxWXaXv+aAvXPaVjsdkb1sRKBdB5aCOA4Q
-mVwKjl4Iofi0Bux+Eaxs/IT+q6okj2DRGKbWXBhKSqogQNGSmgolgus6kC8G00BRwdHNGa2IJ9yI
-SMbBhZhHuHc5FFo7MrYBPZJkAywJgyXRYhTH5oGV29fcIKTrKwKyauKuiNOVHErr7wlm//kf/6fg
-XPqf//F/8+6lIinzLbVBdjm/Ypf9q4/iW8GXtM7TlZqXczTdUzEUOM/AbXFJ17nqZ6KbNIyTEsLS
-LnlXH5Rjq9r1vtV0QGtl/A9+oUEi4iMpVXrvF9wD6SAC5eSbnXstGS+6rZZ6k1GXrhbSHrqi0lxE
-0KLYpFIoUJpY8Ho9IjSl53LwjHSSLiyn7bwfMn2qcXCmbfgKRJQ7yoP3u7LMmn7Q51JH0tQ3e0JH
-PFlmu6or9K2yL3TAn2/q0j3eyJsH7nWt9/HuunHav+uf3KHbqLNMQn4LMPqon3AHU/wgfE3Jcz29
-zPeGbokBJRl0I3g0ip42/xjXdRUzI8BJZ2fsl9BS470edTaZI526OfI2PtPZn/ftJzNCEg7xwHju
-/18ZIoAmx2yLDbNd4E0seG0V4jkJHx9n3hAFLvx264FycxJSgHoukACT9DdiFc74TVFneFNUvjg/
-Vlu0EnrTYufBJMzneebdWFfBCd0nKJoXczc3CrlA19NbukCkEGsBHzD84Z9ARG2Tk1BnExLa3YSE
-duvZLJdtR0mQnuXJBVmZ8hXUhkdKn1/1B4M8JqXUO8Szl7T01iPtjRFDhRsvkbjrD+7WQuSn1b8F
-7rrzNqSw8xaUH297Nz91Gd0VDVSEdxINCYM0A/on17en7GTwSZkeHJ3roQ4+3txc3971T+lar3Ut
-TFUK7b+GNNHIgDBUlxyOBH4kaEY9o8pytq1ihW/mpOQ1WjsLOmIW7G4UBsQvjKoITZstH+kG+THZ
-dfyArtCjs8yye+Bb/MJ3caLnDvPl1VHXV2LvU1mY8gFpvN7NAtJ43rqpWB3JevB1kaxrgjDVf4oc
-WhOQyUMxj5LnAomUNg/Q0J8Ur8SidQJoGU/aoisWTO0SL/jRLp1X9E58fiwdP7JJIGayNgTTN9Ru
-bRp6iTc0gPC6cYjsV8XGPr6tHnQqwGGxuhHmM45Td4naM/YEbAXdmhwcBfTUI7Knz9LUloT8TjVD
-qwFfSdSPJapWStRHplEmau9p5OBVNz1YB0iYpy9UFSrOwC5/W3pxou92QJTqlGFkw+gCIBxD/Ct4
-cF3r6nA5Cx8F+QP9EPkbRzyVqxcuP803UwHTT7UTYm3sbamXjbbZ3rfUwFysocw6Xjr1qN043o3P
-VbQORubYKG7NAfM1ig788lBLIBU0U3NVj/WuThneuiL33JjOtwJJG2tx6jJYHBaACbM/nsg0dpa4
-5TDyJni4AKCLNkpa8MBXLybU8xjQ6eDdSFj9/H/CCP+BYYRfF5DXyQLyOmv8ITAs76+ItavzrVCB
-qQBE+aqwxBKYDqj6UD/MQBqnNTkPKKOighIRw2uDv+NeIGpIuQPEGtKfl3yp4xUAiB6fu2Xo73O9
-yWtaVT4ib/k1fsMunWDpzLIdy25uow1dW0327NNhWJXbWLR51axxlETuUPBv3JyR/I974/8P7o0w
-LmIP6t6qcW2Us2K9X2Ll5EMKjLyFg4eqpSRYdmAQzkzi2gO5gRhLO5S8HEHxRlGvSHijCxu4VFd5
-iOWsIYW4oIKrzsxznmk7VnhUs5ITs8wiwwWz7ags09hee/rryA8K0QIN3LDCUyNzI5sBwTPV9Hhs
-VHhhKUcf31CUwn08fnjLByuHMpwtiJrhb0s/0dd7rf2Pm9Y/xU3r6vqun7L73sXn3q8DzvVRastc
-WKagMZmc95NzEPn7hVGiQHKjcAHyavBdTBtnXKYjdwVHvqDTghDL0I8Yx7VFw9f8m1yrsMt/UodP
-T10X1nouiJjL2ryZH0OFH46beQgZpSty3nb0ysFK/bbMvPdXCW7e+roZ8DWeVnXOWRt6YAknP/Sl
-IEe/FxhpD8/UBJYM8sRsxaZOLIQEHTmS10rC5XjaUo3zBYjcQZA8fhSdQPgKwkrsu+inJmmtJNd/
-jZLyD3cerHcgFAe1xepu/oZdoHKoDsp9yAjPWpTGL798Ygp5VGEhXvQ+emhi3LMOPMsWQj6K97hA
-+g85QZpaaSLvUFbP9oOZe+884LFrtgB9hG5meP6OiLMiIb3kLJJ3kCn5ZHVZ8JoglHv0BN9pGyRJ
-oqXloXzdwhpiz5NuDmhjDdAqp6EQKDLinRRB4/hs3Ovqm+h0ZOzo7YJnJk4v6WpmpFXHxkM5sg2b
-iQeyUpVmbpScUawrI9UYG0a1eBWgW/0/zD3pv9lEI2+qnPz3VzpAVSgRZUerqoDSet8nKRHNwkdY
-yOdK3yrXfGHlIYyMlpMJuUBB2z0yWJU/PdJOtzv0E3xF860+N3a0P+ElADkDdHqE5dwwDMCQqj0m
-tAWOtwEpzauO3KQN7cq4TYxGlR53MkTzq3bMh74L3xEO9xoVIVLFfXX97TbJeYp3BmTR/aoareow
-+aOL4zxi0gKmGnGYnZTPeyJdyfh1AlqX8sqD+nkZHinaxd8vb4fT434kRdQfVWzI5zguEYUuI89z
-oavpee5QFs1023FTBN0L8Jqm9op7CNzjDFLj72vuZ/iagGbNOAp5IJzrR7HumqSVDMMnu+IIsOxe
-H7p6wjW1unDoN4Ou8dKICmUIkqV9r6yEysBZecMPBljTr1yA0yz5+qlqdzlf6Dz2et/qPpiiFab2
-AtMRaTLAwyA3DYfLRbGqFPtsZ+2EYVREDEENA1QJUQCX1NDNGaf4XpYpTbgmXQfHaC+e7bBP51fN
-ZvNvDnEueFQWFyly0SxKv5U+mMJH4Ehs5W/Vr+OqRU5RRpXEggYv0NVTcBNL1KX7grGZbQbKGwVM
-xncF+xeXiCtlpqT3u93Rk544EeDIxlg3gGy6jjcPg/SeIDTgKyYWHpitNHDqJ6UDJIt+S+X79h4x
-lj0cYS+0ncWOxvJt5Pe85S9VK9+c1aXK0z3XhRmhZBih/Ch2O3Tt7Prj1SliqpViqMEhEiP6X9su
-Zzi5wsVARaymLH6kd/Nibz+fn51XXx5ZKSkkNt4TrFzve1S+7U257G0fvxevUPsbrn8z1pzik8Op
-8DeD6UmH0yjXEVvZpXBFbKeEB2OLJYwKgWgDyw3dIFa8YUwOh3JD1si1713qKwVsYTHawE9vgKIL
-4/MUipfF0vEadOPVyK2k0OKcglXK42HH+nZsiJMX8g5ckmIE3/JcGXBMt9Pmxy6PaJjGgGhth1pm
-UduM/OGY6COOZVTqLFNmXmaLm1J2MjEriCWpYLWGw7hksISpwfsN873Jjr046WYHTghvtqY4vZ6G
-RK3CqDCeKqyzYkthL7elkN5vWbUtUsVXy4y5qpdXoRxLJ4hfvAgv0jmZeuOnvNOEyEN2J1Pxv8Cr
-TTxX5bbkioFQtIoJpQFowNUYb3qJ6f4euuAluxOG3yDhsU+/SiMVaCfy5he6xog+Xw9U5lgpvAuv
-wZrlA0kTeW3WbuAEspf6zfkVa3d291oW/Ac8y/dcY+M1Q1T8xrKRNk9pG78hUJm5ylwnMFWzGKUJ
-JV/ByihmH0LuKkOuTGRejmZyk92QH42UNXIUIK4UKp3zkTIOGyvBA4wKKJYnnVXN+m+YenMfw+tz
-8PTIwMUbgPDuSagcBiM+4udMormS9kX8MeN3UzJYMV2mD25u2Hjazm9pwYjw00TLVx+SZym25cEs
-fUyiZZzUfh1Lp1X6bmxwy3tYvK4Q25VeTNixNr34ME/BeiiuLNyhBy+K0mOt7hu7Fkiy6zcFmBMz
-T5IE6pjFM2jHc1cgj2Mary0CXMMfi3fe1NoaIiheungdUYPuLFqT9a/CFbQiRdXh12KqrEao15pa
-6PFWXoffWIPfhrnZ4lModVRaYZGkkbOsukzNWlxt1q0B9ZWra6tRsyyICabP/CdvtmLZFdmw9g24
-dsrB5JvEdLyPLcZvztMRWy4eI8f1iInGdPwIGnVmMwybVM83kstbgV0vbF0xFpQP5NXK55cKlrdQ
-+R0JpWlsIm9v3gWwfHwRlRWdqhPL1ywDUlHD2W6DNG28sSBkCFis26xN1TD+p1IGRrNOzsGTy6xV
-531NzUViL+4Pug/NiO441bWuZrZBuhbyuInHFy8So+JO3XwdgqQq6kjs45l3p1MtxgZm3ZGzdO3d
-QxB/Kk+gm3ILEol/tcfOTWEhsu0F2SynsE52OVR8rL7QXrlu2sSstTfS33jR3IcVKAzo7viaUOqK
-O+azguhpQnIjkBjeLttCkTsYg+DhQgsggdE9r0TheN3f8pFLWyBbLoqzFYMm+7O5DjoFDyyRIRs1
-EwZ4TdHWiveHIynR9eL8cvEqlnAiJfguTAX9qy7AXhgwc9iNtG2JO8WrahFEzW8fP89mN5T/C5TL
-fT69yb6/JV1XrKJfZ7ioXD7XoIlNHH+GuELlSMiVJBoXxCoUaRROxFoF/cnQtpXDDJG15kRGwexS
-lpBvQv5otsI5QlWuE0oISIXnBK+J2lDlKkGuETwPPhZZKfkQY+Qrko92fYXWznA2Q9aaesGTv7zJ
-yMmT7bC5H7TmzmvLeX5kIA2gjacpTsvCGsRBWddnZ03NKBz4ht+76/gzZljPkl0/HmPo6zBtXg71
-XP+ENbUQujVy6NB3pluvoMBZrx382cOfA/w5xJ+eVQ7Cp3K0901PwphJtdQdoitnLk0Iq71tdX7R
-trG02WlaxhEv/Bc7bT9FH+uRiVlyroJpYDOVyB3PrZAKfcxWLE4lhcUKDxAs422d/bQYV52t/UAd
-9v3C5woR/s1OhwY6GRgZTWYEpOTMUh/ytJGmpzNmkCNA0vQjj6eYKZVC4lOAW4Yz4Q0fS2VfAWnQ
-fY1YRDWsvkx9VJY51XKXqJIplbaeMeQ9cBbxNEyqtqFF1xB8t+4QfEn71SYm0tQQe4jY0rabOInU
-d4d0FaBeQV7w0Ww3O4YJD9UnjGYeXpVESyQn+niPzXmwKTxYfzZ3ywAxbt9Ow/fVLXbSJ8folE0R
-AXjm129LPGXyFUbAbh9iXCYWkxal5zLweWDOX03n2cZNt1jHAz50LFJx6idt8EvbFFWtbTc7E237
-WT4AMPn0Kp+c56qVKT1sgJOCwAUSI1k8RYiRLj/kIeDUWy745jbtfVcekFR9+HvOAyF8yXwQZAHR
-QUIE7sJXaZ/cbR9QvfSG6Kuv1wwaAclGDncdlJMX6C7KKvLB/NVCVWG0aKBqdp2LUQ/8pEQRTYGn
-JMI8ZjhEDNcY+eS8iidcb/gT3lYZO/MFnnAFk32r/pT3rGfYMBSETNlgkxsE46R4nGxeQYNRBbnb
-x/OSZ5630K3mbu6gcxHZAgszaDKVZ51Dbzc/eVo9BqPyuoiUXtOgsFyEGA8noWgViVkU0FKgxtZG
-dEPKXxZ3VxQ7cKoBW+Qc60HuIi+qloI8rWUluI3sTRDKImFTram7TNYlFR+CF1PW0oFFKnIpx73u
-S58ZejcKa9LfiuM3aH59qepRyQJx0C+UHwswVjfRX2yeylWNGXq7opDB76cF5lv9eUq3piu0OY54
-IE24jMbA/B5HQPlWx4SfA/zZM44gB3kiv1GoDdnfYZm991Qmi3fiN+YWQmeyq0Tb5l7RxT1qkhd2
-EuqWOf3eb/FWEDRIe1HS8KDJ0gntSvkXzGla+fKUNq0uT14cX8M9q3BxuG8iOiQikCEM8TiT4QSP
-CtUGThBrFPEvEUUfMZhJb+8bxUOpsEnGD51aHLU7Zkdggw7wJMeVrLmgvTUYidcsizivUUsKXJ5q
-PooXoKPp89fGPCA1tt208KwaG9O/h4HfP5qFwHftedCAZACwA3/W4AdRc7iXUVeBUnaLQVbPeX8q
-alQeGa/24Y7+0mgfGDC0eoozvDFmZU8b7cOGPm3s7Rnf68+NWWi0YD3AvyWnJzo8VcHsq7mqjJPI
-aCmXo4qeNiCP3PDv5YqmQ4y3cRWGWKM7IfhCma6j6TIqV1FcOFXaRcTk1kfjja2cXOR1eUMnO7uJ
-i7/p+1a11LWZWwyd18IPEoi/xhkmf3JUwS+Gr+5JNMEHXUNBvbH96/Yc7zr5aftye9Acx8+aUWl/
-uU2lRtIiTgafOFtXqoN5phemmdQKhPpsaOs3DQs1AfNZLLjFB/cIcpUVNe4sEDwfFq6uYTx2/Pzq
-RzSjFoVhrs0r4eXZUpSXi81UMl5jKA28F6KHYlRFrgt5fhai95yGQ6M97HyFvMAP8Eqm5K+Wr8HU
-HM2EptCNlnjmH/peV8T9RTYMfPPUHyefI/ILnJgT35u5XPzBlgHNJZETO6Ts2Jr/GIDArlVfhea9
-dAEk1yamnuNW3pmGDsK/8952C3S5/VN3+7K7PdCML3R9M0im5EYq0X4kgaM4mgu2XrvNJAhLMY3l
-jFsLJ4pBCEnGMEqmKmdMX+17XP1fTWCvNBh0mD/oKxMQ0TDEMdLurcb7XuPs4ffOF81MHT6MhyOy
-6BX9cZS1n2TzV2TU+WFxzJE9fb33H0z83WmX5GIHj2pHBW7EeXbNFUmOsAXt7aIZ6B3+9OrsOfyk
-V1u7OTn+qN3rzocPB8a3u7wPNjDbbXf7F66F6zyriXn2II/pfGu9npmj0oKCRaUtiXuLyZMk8a0J
-2p6w3+ORSdQuyCP1QHwp8WbKoezboME0/gpDYXahrtxiBHEEtU/aMNzV8OSNG26bxYR3IiGaOwHF
-wGpWr+SuoxrCcMtwF0/cs3HmpyRVuc9F7djRyKKtmUzjfDq9nGtsnt6dkOw1Jk85vjFKqIxJFxgL
-yV8LMPqtBR0ng/1KUy5CEgfefA2K1pgtObQ39pIqqiQS4umIj5xlpwP/WxogLUMR2fOBGZ7d9vt/
-7LOz295ln6UMQFz1NvUYmWLQWdXoaqUjUTQGCzl+J0cO9Gj1k27qD4AtyvCLL4RiSbMcr4xdhQKD
-jQkeJiRrJIJpatmsfAwT29qqMJapPDtPNXWWrg7OMcCIsHXtk62LPG7tTmmCPdcfm54iUs4n6M52
-o7MXM24d0lU7nAli0BF0YsduF+nkEY1DRUB6/+SjoBsPJ3QeS3hKBHUszh8HIU+fwTvVMLv2YKPj
-Oad7qiIv+s7ozmv6ILn4LFDcNNXDbGLzyUdb9d+DzCVgsX2KgN/cQZVlyg2p2kXFLLatHF9UM3Yw
-CdJzkNjl9dX53fXtoKuV7aZIgHjKoIuCigCaN6BabZxksAJYbaO6sh0bbwBAawWnfGImuGuOhZku
-vcNbYkMJHagIw9z6zPfUK1vWeaNpe7Jpe+1KkQJBdJU2dt4k9KvrO3ZyfXlz0b/rM5vBuPkJ7t46
-sZRH8YojFvu48clXJnQcY2SzBIpusZGDS9yKhZNJk51GKNGSoYh2wdAwTxe9CoYwWuEZFt5s0tQq
-tqrFYIuTpepHWp5RdX3VOL7ugRiKR0yx2/7g48XdgOljEKhnKzxH/Lpjsv6Pt/DzqXdjsrkfT3xs
-fLjEQB1gvBXDAGJhbPMViTckNwQHmrlv1N5si2WrraLfAIODCQ/cAM+fDhAj8cIb+xN/zC7PT49o
-hxFZtXCnQs+7+os0OcvEras20uk+7l/h026baAP3r/Cn117jL4tt3VnTUS7BQFW5FUf1Y17TWRj4
-5cJjPvrl+2NnxriwXd0ldGrjO3RHy8D/zb5/qO05D8irrZgHQ+vRvQbt1tAtGiRn8UB8lj+CEiwe
-nFftwVh35eiTlMq4Dy3536EV+Im3Vc6kqBqImIn3uEJqOxzLZMGAAll/ENBDfXllttKpTvwwl8h5
-YYkXJ1g6wRhRByP8Y8A1KmnPDjryoK/vTW8waJ31zi/YMz/1HEjwu5jxDbI5FvV5OmjUk+WMjfyk
-WaGvVPuAVHKUkC4mxPnJ+WKDhTPQbVqSLTaoXuAdNBnCSQJCihsWOGST3cGEwNvh0lgbmBUgAB3u
-sDHQ7Dr+EXbe5B37wBrYoH81uL7l59NVcQJojT31XoejVeLlGfF+URCrQ0a2Y0ljdX4ac6SgKKtl
-gizfEeb70kRsSx6uBX9VCStbZ6ABVaOUl67UiZNwlsGVKck3enVXDOQ2rPd58wCC2akmc5ckNI6m
-yNw3k6o9RzGh3PqZW0TeHUhHWDdXQXVswBqcuUZZMttEQgO8Ai3Q8JDbQwPW64CTHhIaWywTzBB5
-MR2NBDXJ5Qd95GCdBlJ1Fix3bmKz8tQUXAQkPVQMEvkprN+WLxJz/gTD3IY4LrUwwZraNr9aAv0T
-yiROO+Wb7dssUj+HhzfJXh5EF/MLF8YYFIdhlXFBhaPqCTrfsle0tHDCwmUk0lEpKatt61rQm82Y
-4kAAs80skM6i1FWOpJJZLxXGkb2sEcQ3EMa/zkepJypGXUw1xnA5W73FF72g4q/zAqLQxvOrbt5d
-y3pvdTRzr8JhSzotwfoyihzuE1IsuodMUfEFA/orZ+qpmZTNRdoE/0pvJpcOfbsEOdl59E7RK+9R
-B4mGbm8zJzMHlBKLLuNU89H5FP/7I8zT8+urvDbMT0yIlRM9Y8r9a38wvLrmTsziTFsuz5JE/C/s
-DqkcWxaLe2rw3A+geIauhTMmTlXjjW/mj5NxyYHasKnOWy9eQJ2erDTzFcM6i7jcK2OSkJJdq5YF
-PDoFJ6C/pz19ErxhQOc8qWBCT14TdSKPlhO7Igw7sy4Cp7UronFhNm5nkaPFuMrChyy+svhBibPM
-R6sW7+kGboAsIGUCGX9ock1eHQoepRpQlKqIk8N+7EDvspt+5AtpyjLcXCYqEeiE9B1d57XvQLU8
-Gp3Ml+6zbGl5zg7oplptZwJcaMvHS0HQXj0cgqg0pONQhkMhMOE9IsaRPHoIsP//AEoOc/Ba1wAA
-"""
-data=gzip.decompress(base64.b64decode(blob))
-dest=os.path.expanduser("~/.local/bin/evadn-obd2")
-tmp=dest+".1.2.8.tmp"
-open(tmp,"wb").write(data)
-os.chmod(tmp,0o755)
-compile(data.decode(),"evadn-obd2","exec")  # syntax check before install
-os.replace(tmp,dest)
-print("installed evadn-obd2",len(data),"bytes")
-PYEOF
-if [ $? -ne 0 ]; then
-  echo "1.2.8 install FAILED - previous POWERHOUSE kept/restored" >> "$LOG"
-  [ -f "$CFG/backup-1.2.8/evadn-obd2.prev" ] && cp -a "$CFG/backup-1.2.8/evadn-obd2.prev" "$BIN/evadn-obd2"
-  exit 1
+[ -f "$BIN/evadn-obd2" ] && cp -a "$BIN/evadn-obd2" "$CFG/backup-1.2.9/evadn-obd2.prev" 2>/dev/null || true
+
+cat > "$BIN/anonymous-obd2-bluetooth" <<'EOS'
+#!/bin/sh
+LOG="$HOME/anonymous-obd2-bluetooth.log"
+echo "== bluetooth wake $(date) ==" >> "$LOG"
+rfkill unblock bluetooth >>"$LOG" 2>&1 || sudo -n rfkill unblock bluetooth >>"$LOG" 2>&1 || true
+rfkill unblock all >>"$LOG" 2>&1 || true
+timeout 10 sudo -n modprobe btusb >>"$LOG" 2>&1 || true
+timeout 10 sudo -n modprobe bluetooth >>"$LOG" 2>&1 || true
+timeout 10 sudo -n service bluetooth start >>"$LOG" 2>&1 || true
+timeout 10 sudo -n /etc/init.d/bluetooth start >>"$LOG" 2>&1 || true
+timeout 10 sudo -n systemctl start bluetooth >>"$LOG" 2>&1 || true
+sleep 1
+timeout 10 sudo -n hciconfig hci0 up >>"$LOG" 2>&1 || hciconfig hci0 up >>"$LOG" 2>&1 || true
+timeout 5 bluetoothctl power on >>"$LOG" 2>&1 || true
+timeout 5 bluetoothctl pairable on >>"$LOG" 2>&1 || true
+{
+  echo "-- rfkill --"; timeout 5 rfkill list 2>&1
+  echo "-- hciconfig --"; timeout 5 hciconfig -a 2>&1
+  echo "-- timeout 5 bluetoothctl show --"; timeout 5 bluetoothctl show 2>&1
+  echo "-- lsusb bt --"; lsusb 2>&1 | grep -i -E "bluetooth|0a12|broadcom|intel" || true
+} >> "$LOG" 2>&1
+EOS
+chmod +x "$BIN/anonymous-obd2-bluetooth"
+
+if ! command -v bluetoothctl >/dev/null 2>&1 || ! command -v rfcomm >/dev/null 2>&1; then
+  echo "bluez tools missing, trying install" >> "$LOG"
+  sudo -n apt-get install -y bluez rfkill >> "$LOG" 2>&1 || true
 fi
-chmod +x "$BIN/evadn-obd2" 2>/dev/null || true
-printf '%s\n' "$VERSION" > "$CFG/version"
-echo "$VERSION installed OK" >> "$LOG"
-# POWERHOUSE applies on next open (a scan in progress is not killed).
-exit 0
+sudo -n usermod -aG dialout,bluetooth "$USER" >> "$LOG" 2>&1 || true
+"$BIN/anonymous-obd2-bluetooth" || true
+
+for f in "$HOME/.icewm/startup" "$HOME/.desktop-session/startup"; do
+  if [ -f "$f" ] && ! grep -q "anonymous-obd2-bluetooth" "$f" 2>/dev/null; then
+    echo '"$HOME/.local/bin/anonymous-obd2-bluetooth" &' >> "$f"
+  fi
+done
+
+python3 - <<'PYEOF' >> "$LOG" 2>&1
+import os, re
+path = os.path.expanduser("~/.local/bin/evadn-obd2")
+src = open(path).read()
+if "Bluetooth fix 1.2.9" in src:
+    print("already patched 1.2.9")
+else:
+    new_bt = '''
+def bt_wake():
+    try:
+        subprocess.run([os.path.expanduser("~/.local/bin/anonymous-obd2-bluetooth")],
+                       timeout=25, capture_output=True)
+    except Exception:
+        pass
+    try:
+        subprocess.run(["rfkill","unblock","bluetooth"],timeout=3,capture_output=True)
+        subprocess.run(["bluetoothctl","power","on"],timeout=5,capture_output=True)
+    except Exception:
+        pass
+
+def bt_adapter_ok():
+    try:
+        out = subprocess.run(["bluetoothctl","show"],timeout=5,capture_output=True,text=True).stdout
+        return ("Controller" in out), ("Powered: yes" in out), out.strip().splitlines()[:3]
+    except Exception as e:
+        return False, False, [str(e)]
+
+def bt_devices(scan=True, log=None):
+    devs = []
+    bt_wake()
+    have, powered, info = bt_adapter_ok()
+    if log:
+        log("Bluetooth adapter: %s powered: %s" % ("found" if have else "NOT FOUND", "yes" if powered else "no"))
+    if scan:
+        if log: log("Scanning Bluetooth 15s - dongle light on, ignition ON...")
+        try:
+            subprocess.run(["bluetoothctl","--timeout","15","scan","on"],
+                           timeout=20,capture_output=True,text=True)
+        except Exception:
+            pass
+    try:
+        out = subprocess.run(["bluetoothctl","devices"],timeout=5,capture_output=True,text=True).stdout
+        for line in out.splitlines():
+            m = re.match(r"Device\\s+([0-9A-F:]{17})\\s+(.*)", line.strip(), re.I)
+            if m and (m.group(1), m.group(2)) not in devs:
+                devs.append((m.group(1), m.group(2)))
+    except Exception:
+        pass
+    if not devs:
+        try:
+            out = subprocess.run(["hcitool","scan"],timeout=15,capture_output=True,text=True).stdout
+            for line in out.splitlines():
+                m = re.match(r"\\s*([0-9A-F:]{17})\\s+(.*)", line, re.I)
+                if m and (m.group(1), m.group(2)) not in devs:
+                    devs.append((m.group(1), m.group(2)))
+        except Exception:
+            pass
+    if log:
+        log("Bluetooth devices seen: " + (", ".join("%s (%s)" % (n, a) for a, n in devs) if devs else "none"))
+    return devs
+
+'''
+    src, n = re.subn(r"\ndef bt_devices\(scan=True\):.*?(?=\ndef looks_obd)", lambda m: "\n" + new_bt, src, flags=re.S)
+    print("bt_devices replaced:", n)
+    new_pair = '''    def _bt_pair(s):
+        s.log("Bluetooth fix 1.2.9: waking adapter + service...")
+        devs = bt_devices(True, log=s.log)
+        cands = [d for d in devs if looks_obd(d[1])] or devs
+        if not cands:
+            have, powered, info = bt_adapter_ok()
+            if not have:
+                s.log("No Bluetooth adapter found. Vaio wireless switch ON, reboot, retry. USB cable still works.")
+            else:
+                s.log("Adapter on, dongle not seen. Dongle light flashing + ignition ON + phone Bluetooth OFF, retry Bluetooth Pair.")
+            return
+        for addr, name in cands:
+            s.log("Pairing %s %s (PIN 1234/0000 auto)..." % (name, addr))
+            script = ("agent NoInputNoOutput\\ndefault-agent\\npower on\\npairable on\\n"
+                      "pair %s\\ntrust %s\\nconnect %s\\nquit\\n" % (addr, addr, addr))
+            try:
+                o = subprocess.run(["bluetoothctl"], input=script, timeout=45,
+                                   capture_output=True, text=True)
+                for ln in (o.stdout + o.stderr).strip().splitlines()[-4:]:
+                    s.log(ln[:160])
+            except Exception as e:
+                s.log("pair error: %s" % e)
+            for cmd in (["rfcomm","release","0"], ["sudo","-n","rfcomm","release","0"]):
+                try: subprocess.run(cmd, timeout=5, capture_output=True)
+                except Exception: pass
+            bound = False
+            for cmd in (["sudo","-n","rfcomm","bind","0",addr,"1"],
+                        ["rfcomm","bind","0",addr,"1"],
+                        ["pkexec","rfcomm","bind","0",addr,"1"]):
+                try:
+                    o = subprocess.run(cmd, timeout=20, capture_output=True, text=True)
+                    if os.path.exists("/dev/rfcomm0"):
+                        bound = True; break
+                    if o.stderr.strip():
+                        s.log(cmd[0] + " rfcomm: " + o.stderr.strip()[:160])
+                except Exception as e:
+                    s.log(cmd[0] + " rfcomm error: %s" % e)
+            if bound or os.path.exists("/dev/rfcomm0"):
+                try: subprocess.run(["sudo","-n","chmod","666","/dev/rfcomm0"],timeout=5,capture_output=True)
+                except Exception: pass
+                s.log("Bluetooth SPP ready: /dev/rfcomm0 - connecting...")
+                GLib.idle_add(s.set_port, "/dev/rfcomm0")
+                GLib.timeout_add(600, lambda: (s.connect(), False)[1])
+                return
+            s.log("Paired but no rfcomm for %s - trying next." % name)
+        addr, name = cands[0]
+        GLib.idle_add(s.set_port, "ble://" + addr)
+        s.log("No classic SPP. Set ble://%s - tap Connect. If fails, unpair dongle from phone first." % addr)
+'''
+    src, n = re.subn(r"    def _bt_pair\(s\):.*?(?=\n    def connect\()", lambda m: new_pair, src, flags=re.S)
+    print("_bt_pair replaced:", n)
+    old = """        devs=bt_devices(scan=not hits)
+        obd=[d for d in devs if looks_obd(d[1])]
+        for addr,name in obd:
+            s.log("Bluetooth dongle seen: %s (%s) - tap Bluetooth Pair if not connected"%(name,addr))
+            hits.append(("ble://"+addr,0,name))"""
+    new = """        devs=bt_devices(scan=not hits, log=s.log) if not hits else []
+        obd=[d for d in devs if looks_obd(d[1])]
+        if obd and not hits:
+            s.log("Bluetooth dongle seen: %s - pairing automatically..."%obd[0][1])
+            s._bt_pair()
+            return False"""
+    if old in src:
+        src = src.replace(old, new); print("autodetect BT fixed: 1")
+    else:
+        print("autodetect BT fixed: 0")
+    compile(src, path, "exec")
+    open(path, "w").write(src)
+    os.chmod(path, 0o755)
+    print("patched OK")
+PYEOF
+
+echo "$VERSION" > "$CFG/version.txt"
+python3 - <<'KILLEOF' >> "$LOG" 2>&1
+import os, signal
+for pid in os.listdir("/proc"):
+    if not pid.isdigit() or int(pid) in (os.getpid(), os.getppid()):
+        continue
+    try:
+        argv = open("/proc/%s/cmdline" % pid, "rb").read().split(b"\0")
+        if argv and b"python" in argv[0] and any(a.endswith(b"/evadn-obd2") for a in argv[1:]):
+            os.kill(int(pid), signal.SIGTERM); print("closed old powerhouse", pid)
+    except Exception:
+        pass
+KILLEOF
+echo "done $VERSION" >> "$LOG"
