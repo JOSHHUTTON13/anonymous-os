@@ -1,76 +1,57 @@
 #!/bin/bash
-# ANONYMOUS OBD2 1.4.7 - Bluetooth Pair + stale POWERHOUSE fix.
-# Josh 2026-12-29 Tiida: POWERHOUSE title still 1.3.7 (evadn-obd2 was
-# missing from upgrade payloads since 1.3.7), AUTO-DETECT wasted time
-# on tcp Wi-Fi default, Bluetooth Pair saw no dongle. 1.4.7 ships
-# POWERHOUSE again (evadn-obd2 + anonymous-obd2-powerhouse), kills
-# stale copies, classic BR/EDR scan logging every device, ranked
-# candidates incl unnamed, pair/PIN/rfcomm/ATZ probe, remembered MAC.
-# App.connect renamed connect_dongle (Gtk shadow, phantom tcp connect).
-# Carries 1.4.6 Dyno keys, panel yields, BT power-on, Terminal, jiggle.
-# Diagnostics only - no flashing/tuning/keys/odometer.
-VERSION="ANONYMOUS OBD2 1.4.7 32-bit"
-HOME_DIR="${HOME:-/home/josh}"
-BIN="$HOME_DIR/.local/bin"
-CFG="$HOME_DIR/.config/anonymous-obd2"
-BACKUP="$CFG/backup-1.4.7"
+# ANONYMOUS OBD2 1.4.8 - ELM session / ECU reply parsing fix.
+# Josh Tiida 2026-12-29: ELM327 v2.1 connected on rfcomm, but codes
+# said "none / no reply" and VIN/Calibration showed the ELM banner.
+# 1.4.8: prompt-wait ELM init + 0100 ECU probe + ATSP0 fallback,
+# validated DTC/VIN parsers, session reuse + rfcomm rebind, ANSI
+# stripped from log/report. Diagnostics only.
+set -u
+VERSION="ANONYMOUS OBD2 1.4.8 32-bit"
+BIN="$HOME/.local/bin"
+CFG="$HOME/.config/anonymous-obd2"
+BACKUP="$CFG/backup-1.4.8"
 LOCK="$CFG/upgrading"
+TMP="$(mktemp -d /tmp/anonymous-obd2-1.4.8.XXXXXX)"
 mkdir -p "$BIN" "$CFG" "$BACKUP"
-if [ -e "$LOCK" ]; then
-  echo "Another OBD2 update is already running - wait for it."
-  # Stale lock from a crashed update must not brick updates.
-  if [ -n "$(find "$LOCK" -mmin +30 2>/dev/null)" ]; then
-    echo "Lock is stale (>30 min), clearing it."
-    rm -f "$LOCK"
-  else
-    exit 1
-  fi
+if [ -f "$LOCK" ]; then
+  age=$(( $(date +%s) - $(stat -c %Y "$LOCK" 2>/dev/null || echo 0) ))
+  if [ "$age" -lt 600 ]; then echo "Upgrade already running (lock ${age}s old) - not starting another."; exit 1; fi
+  echo "Clearing stale upgrade lock (${age}s old)."
 fi
 touch "$LOCK"
-STAGE="$(mktemp -d)"
-cleanup() { rm -f "$LOCK"; rm -rf "$STAGE"; }
-trap cleanup EXIT
-echo "Installing $VERSION ..."
+trap 'rm -f "$LOCK"; rm -rf "$TMP"' EXIT
 FAIL=0
-
-install_payload() {
-  # $1 = installed name, payload on stdin
-  name="$1"
-  tmp="$STAGE/$name"
-  cat > "$tmp"
-  case "$name" in
-    anonymous-obd2-bluetooth|anonymous-obd2-bluetooth-check)
-      sh -n "$tmp" || { echo "FAIL syntax: $name"; FAIL=1; return; } ;;
-    *)
-      python3 -m py_compile "$tmp" 2>/dev/null || { echo "FAIL syntax: $name"; FAIL=1; return; } ;;
-  esac
-  if ! grep -q "1.4.7" "$tmp"; then
-    echo "FAIL marker: $name does not name 1.4.7"; FAIL=1; return
+check_payload() { # file kind
+  if ! grep -q "1.4.8" "$1"; then echo "FAIL marker: $1 does not name 1.4.8"; FAIL=1; return; fi
+  if [ "$2" = py ]; then
+    python3 -m py_compile "$1" 2>/dev/null || { echo "FAIL syntax: $1"; FAIL=1; }
+  else
+    sh -n "$1" 2>/dev/null || { echo "FAIL syntax: $1"; FAIL=1; }
   fi
-  for dir in "$BIN" "$HOME_DIR/bin" /usr/local/bin /usr/bin; do
-    dest="$dir/$name"
-    if [ "$dir" = "$BIN" ] || [ -e "$dest" ]; then
-      if [ -e "$dest" ]; then
-        cp -f "$dest" "$BACKUP/$(echo "$dir" | tr / _)-$name.bak" 2>/dev/null || true
-      fi
-      if cp -f "$tmp" "$dest" 2>/dev/null; then
-        chmod +x "$dest" 2>/dev/null || true
-        echo "OK $dest"
-      elif sudo -n cp -f "$tmp" "$dest" 2>/dev/null; then
-        sudo -n chmod +x "$dest" 2>/dev/null || true
-        echo "OK $dest (sudo)"
-      else
-        echo "WARN could not replace $dest (no permission)"
-        [ "$dir" = "$BIN" ] && FAIL=1
-      fi
+}
+install_payload() { # tmpfile install-name
+  src="$1"; name="$2"; dest="$BIN/$name"
+  if [ -f "$dest" ]; then cp -a "$dest" "$BACKUP/$name.local-bin" 2>/dev/null || true; fi
+  install -m 755 "$src" "$dest" || { echo "FAIL install $name"; FAIL=1; return; }
+  for dir in "$HOME/bin" /usr/local/bin /usr/bin; do
+    stale="$dir/$name"
+    [ -f "$stale" ] || continue
+    tag="$(echo "$dir" | tr / _)"
+    cp -a "$stale" "$BACKUP/$name$tag" 2>/dev/null || sudo -n cp -a "$stale" "$BACKUP/$name$tag" 2>/dev/null || true
+    if [ -w "$stale" ]; then
+      install -m 755 "$src" "$stale" && echo "Replaced stale $stale"
+    elif sudo -n install -m 755 "$src" "$stale" 2>/dev/null; then
+      echo "Replaced stale $stale (sudo)"
+    else
+      echo "NOTE stale copy left (no write permission): $stale"
     fi
   done
+  echo "Installed $name"
 }
-
-install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
+cat > "$TMP/p0" <<'OBD2_EOF_0'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 desktop panel 1.4.7
-# 1.4.7 Dyno keys: this panel is a fullscreen-size window and
+# ANONYMOUS OBD2 desktop panel 1.4.8
+# 1.4.8 Dyno keys: this panel is a fullscreen-size window and
 # used to stay mapped holding keyboard focus when it launched
 # Dyno, so arrows went to the panel behind Dyno and Dyno saw
 # nothing (menu keys worked, Dyno keys dead). Now launching
@@ -78,7 +59,7 @@ install_payload anonymous-obd2-desktop <<'PAYLOAD_ANONYMOUS_OBD2_DESKTOP'
 # while the app is open, and watched apps (Dyno/Track/Portal/
 # Bluetooth Check) bring the panel back when they close.
 # Super / DESKTOP tile raises it any time.
-# 1.4.7 jiggle fix: selected border was 4px vs 2px unselected,
+# 1.4.8 jiggle fix: selected border was 4px vs 2px unselected,
 # so moving the highlight resized buttons and shifted the menu.
 # Border is now 4px in both states (only colour changes),
 # buttons no longer expand, hint line is fixed-size.
@@ -191,7 +172,7 @@ def kill_rival_desktops():
 
 class Panel(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.7")
+        super().__init__(title="ANONYMOUS OBD2 Desktop 1.4.8")
         kill_rival_desktops()
         self.set_decorated(False)
         self.set_skip_taskbar_hint(True)
@@ -520,11 +501,11 @@ def main():
 
 if __name__ == "__main__":
     main()
-PAYLOAD_ANONYMOUS_OBD2_DESKTOP
-
-install_payload anonymous-obd2-scanner <<'PAYLOAD_ANONYMOUS_OBD2_SCANNER'
+OBD2_EOF_0
+check_payload "$TMP/p0" py
+cat > "$TMP/p1" <<'OBD2_EOF_1'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 scanner home screen 1.4.7 (jiggle fix:
+# ANONYMOUS OBD2 scanner home screen 1.4.8 (jiggle fix:
 # tile border 6px in both states, was 3px/8px; clock/status
 # fixed height so text changes cannot shift the grid) - auto-opened on boot
 # and kept alive by anonymous-obd2-boot (Josh 2026-12-29 01:41:
@@ -582,7 +563,7 @@ KEY_ALIASES = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up",
 
 class Scanner(Gtk.Window):
     def __init__(s):
-        super().__init__(title="ANONYMOUS OBD2 1.4.7")
+        super().__init__(title="ANONYMOUS OBD2 1.4.8")
         s.nav = Nav(len(TILES)); s.launched = False; s.iconified = False
         s.set_decorated(False); s.fullscreen(); s.set_keep_above(True)
         s.set_can_focus(True)
@@ -600,7 +581,7 @@ class Scanner(Gtk.Window):
         box = Gtk.Box(orientation=1, spacing=10); box.set_border_width(24); s.add(box)
         t = Gtk.Label(label="ANONYMOUS OBD2"); t.get_style_context().add_class("title")
         box.pack_start(t, False, False, 0)
-        sub = Gtk.Label(label="1.4.7  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
+        sub = Gtk.Label(label="1.4.8  \u2022  POWERHOUSE DIAGNOSTICS  \u2022  USB  \u2022  BLUETOOTH  \u2022  WI-FI")
         sub.get_style_context().add_class("sub"); box.pack_start(sub, False, False, 0)
         s.clock = Gtk.Label(); s.clock.get_style_context().add_class("clock")
         s.clock.set_size_request(-1, 30)
@@ -725,11 +706,20 @@ if __name__ == "__main__":
         pass
     open(pf, "w").write(str(os.getpid()))
     Scanner(); Gtk.main()
-PAYLOAD_ANONYMOUS_OBD2_SCANNER
-
-install_payload evadn-obd2 <<'PAYLOAD_EVADN_OBD2'
+OBD2_EOF_1
+check_payload "$TMP/p1" py
+cat > "$TMP/p2" <<'OBD2_EOF_2'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 POWERHOUSE 1.4.7 - legal diagnostics only.
+# ANONYMOUS OBD2 POWERHOUSE 1.4.8 - legal diagnostics only.
+# 1.4.8 ELM SESSION: prompt-wait init (flush, ATZ, ATE0, ATL0, ATS1
+# spaces kept, ATH0, ATAT1, ATST96, ATSPx, 0100 ECU probe up to 10s,
+# SEARCHING handled, forced-protocol fail retries ATSP0 auto once,
+# ATDP/ATDPN logged, working protocol remembered with dongle MAC).
+# TX/RX raw logged. Parsers validate: banner/echo/prompt stripped,
+# DTC only from 43/47/4A payloads ('none' only on real zero reply),
+# VIN 0902 assembled + 17-char validated, never the ELM banner.
+# Live/Codes/VIN reuse the session; vanished rfcomm rebinds the
+# remembered dongle once. ANSI stripped from log/report.
 # 1.4.7: POWERHOUSE is back in the upgrade payloads (it was missing
 # since 1.3.7, so Josh's Vaio kept launching the stale 1.3.7 copy).
 # App.connect() renamed connect_dongle - it shadowed Gtk.Widget.connect,
@@ -808,8 +798,99 @@ WIFI=[("192.168.0.10",35000),("192.168.1.10",35000),("192.168.0.1",35000),
 ("10.0.0.10",35000),("192.168.1.1",35000),("192.168.4.1",35000)]
 
 # ---------- advanced diagnostics: pure parsers (unit-tested) ----------
+# ---------- ELM reply cleaning / validation (unit-tested) ----------
+ANSI_RE=re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07")
+def strip_ansi(t):
+    return ANSI_RE.sub("",t or "")
+def elm_clean_lines(r,cmd=None):
+    """Reply lines minus ANSI, prompt, command echo, ELM banner, SEARCHING."""
+    out=[]
+    for raw in strip_ansi(r).replace("\r","\n").splitlines():
+        ln=raw.strip().lstrip(">").strip()
+        if not ln: continue
+        up=ln.upper()
+        if cmd and up.replace(" ","")==cmd.upper().replace(" ",""): continue
+        if "ELM327" in up or up.startswith("ELM"): continue
+        if up.rstrip(".")=="SEARCHING": continue
+        out.append(ln)
+    return out
+def elm_error(r):
+    """Plain-English ELM/ECU error kind, or None."""
+    up=strip_ansi(r).upper()
+    for k,msg in (("UNABLE TO CONNECT","unable to connect to ECU"),
+                  ("BUS INIT","bus init error - ECU did not wake"),
+                  ("NO DATA","no data from ECU"),
+                  ("CAN ERROR","CAN bus error"),
+                  ("BUFFER FULL","ELM buffer full"),
+                  ("STOPPED","ELM stopped the request"),
+                  ("DATA ERROR","data error from ECU"),
+                  ("ERROR","ELM reported an error")):
+        if k in up: return msg
+    if any(ln.strip()=="?" for ln in strip_ansi(r).splitlines()):
+        return "ELM did not understand the command"
+    return None
 def hex_bytes(r):
-    return [int(x,16) for x in re.findall(r"[0-9A-F]{2}",(r or "").upper())]
+    """Hex bytes from clean reply lines only (banner/echo never parsed)."""
+    out=[]
+    for ln in elm_clean_lines(r):
+        ln=re.sub(r"^[0-9A-Fa-f]:\s*","",ln)  # ELM multi-frame line index
+        if not re.fullmatch(r"[0-9A-Fa-f ]+",ln): continue
+        for tok in ln.split():
+            if len(tok)==2:
+                out.append(int(tok,16))
+            elif len(tok)>2 and len(tok)%2==0:
+                out+=[int(tok[i:i+2],16) for i in range(0,len(tok),2)]
+            # 3-char token = CAN header id (headers off, but be safe): skip
+    return out
+def parse_dtcs_mode(r,mode):
+    """(codes, ecu_replied, error). 'none' is only honest when the ECU
+    actually replied 43/47/4A with zero codes."""
+    err=elm_error(r); hx=hex_bytes(r); marker=0x40+mode; codes=[]; replied=False
+    i=0
+    while i<len(hx):
+        if hx[i]!=marker: i+=1; continue
+        replied=True; rest=[]
+        j=i+1
+        while j<len(hx) and hx[j]!=marker:
+            rest.append(hx[j]); j+=1
+        # CAN form: 43 <count> <pairs...>; count only when it fits exactly
+        if rest and rest[0]<=32 and len(rest)-1==rest[0]*2:
+            rest=rest[1:]
+        for k in range(0,len(rest)-1,2):
+            a,b=rest[k],rest[k+1]
+            if a==0 and b==0: continue
+            code="%s%d%X%02X"%("PCBU"[(a>>6)&3],(a>>4)&3,a&0xF,b)
+            if code not in codes: codes.append(code)
+        i=j
+    return codes,replied,err
+def _mode09_bytes(r,pid):
+    hx=hex_bytes(r); out=[]; i=0
+    while i<len(hx)-1:
+        if hx[i]==0x49 and hx[i+1]==pid:
+            j=i+2
+            if j<len(hx) and hx[j]<=0x20: j+=1  # count / sequence byte
+            while j<len(hx) and not (hx[j]==0x49 and j+1<len(hx) and hx[j+1]==pid):
+                out.append(hx[j]); j+=1
+            i=j
+        else:
+            i+=1
+    return out
+def parse_vin(r):
+    """17-char VIN from 0902, or None. Never the ELM banner."""
+    raw=bytes(_mode09_bytes(r,0x02)).decode("ascii","ignore")
+    m=re.search(r"[A-HJ-NPR-Z0-9]{17}",raw.upper())
+    if m and "ELM" not in m.group(0): return m.group(0)
+    return None
+def parse_mode09_text(r,pid):
+    raw=bytes(_mode09_bytes(r,pid)).decode("ascii","ignore")
+    txt=" ".join("".join(ch if 32<=ord(ch)<127 else " " for ch in raw).split())
+    if len(txt)<2 or "ELM327" in txt.upper(): return None
+    return txt
+def vehicle_label(v):
+    if not v: return "vehicle not set"
+    parts=[str(v.get(k)).strip() for k in ("year","make","model")
+           if v.get(k) not in (None,"","None")]
+    return " ".join(parts) if parts else "vehicle not set"
 def pid_bytes(r,mode,pid):
     """Data bytes after <mode+0x40> <pid> in an ELM reply, or None."""
     hx=hex_bytes(r)
@@ -1182,7 +1263,7 @@ class DynoWindow(Gtk.Window):
                                  "%.0f"%(sm.get("nm") or 0)])
             v=s.app.vehicle or {}
             lines=["ANONYMOUS OBD2 DYNO RUN (virtual dyno estimate, not a certified dyno)",
-                   "Vehicle: %s %s %s"%(v.get("year",""),v.get("make",""),v.get("model","")),
+                   "Vehicle: %s"%vehicle_label(v),
                    "Mass used: %d kg (car + driver + fuel)"%s.mass,
                    "Peak wheel power: %.0f kW (%.0f hp) @ %.0f rpm"%(summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_rpm"]),
                    "Peak engine power est (15%% drivetrain loss): %.0f kW (%.0f hp)"%(summ["peak_kw_engine"],summ["peak_kw_engine"]*1.341),
@@ -1214,6 +1295,7 @@ class DynoWindow(Gtk.Window):
             elm=s.app.elm
             if not elm:
                 time.sleep(0.4);continue
+            elm.verbose=False
             try:
                 rpm=pid_value(elm.cmd("010C",0.9),0x0C)
                 speed=pid_value(elm.cmd("010D",0.9),0x0D)
@@ -1313,6 +1395,10 @@ class SerialT:
             a[2]=a[2]&~termios.PARENB&~termios.CSTOPB&~termios.CSIZE|termios.CS8
             termios.tcsetattr(s.fd,termios.TCSANOW,a); termios.tcflush(s.fd,termios.TCIOFLUSH)
     def write(s,d): os.write(s.fd,d)
+    def flush(s):
+        try:
+            if termios: termios.tcflush(s.fd,termios.TCIOFLUSH)
+        except Exception: pass
     def read(s,t=2.0):
         end=time.time()+t;out=b""
         while time.time()<end:
@@ -1332,6 +1418,13 @@ class TcpT:
     def __init__(s,host,port):
         s.sock=socket.create_connection((host,port),timeout=3);s.sock.settimeout(0.2)
     def write(s,d): s.sock.sendall(d)
+    def flush(s):
+        try:
+            s.sock.settimeout(0.05)
+            while s.sock.recv(4096): pass
+        except Exception: pass
+        try: s.sock.settimeout(0.2)
+        except Exception: pass
     def read(s,t=2.0):
         end=time.time()+t;out=b""
         while time.time()<end:
@@ -1368,6 +1461,7 @@ class BleT:
                 except Exception: pass
         s.loop.run_until_complete(setup())
         if not s.wchar: raise RuntimeError("BLE dongle found but no writable characteristic")
+    def flush(s): s.buf=b""
     def write(s,d):
         s.loop.run_until_complete(s.client.write_gatt_char(s.wchar,d,response=False))
     def read(s,t=2.0):
@@ -1380,21 +1474,71 @@ class BleT:
         except Exception: pass
 
 class Elm:
-    def __init__(s,t): s.t=t;s.lock=threading.Lock()
+    """One ELM session: prompt-wait commands, TX/RX raw log, ECU probe."""
+    def __init__(s,t,log=None):
+        s.t=t;s.lock=threading.Lock();s.log=log;s.verbose=True
+        s.banner="";s.proto=None;s.protocol_desc="";s.ecu_ok=False;s.last_error=None
+    def _log(s,m):
+        if s.log and s.verbose:
+            try: s.log(m)
+            except Exception: pass
+    def flush(s):
+        try: s.t.flush()
+        except Exception:
+            try: s.t.read(0.3)
+            except Exception: pass
     def cmd(s,c,wait=2.0):
         with s.lock:
-            s.t.write((c+"\r").encode()); return s.t.read(wait)
-    def init(s,proto):
-        r=s.cmd("ATZ",3); s.cmd("ATE0");s.cmd("ATL0");s.cmd("ATS0");s.cmd("ATH0")
-        s.cmd("ATSP"+proto,3); return r
-    def close(s): s.t.close()
+            start=time.time()
+            s.t.write((c+"\r").encode()); r=s.t.read(wait)
+            while ">" not in r and "SEARCHING" in strip_ansi(r).upper() \
+                    and time.time()-start<max(wait,10.0):
+                more=s.t.read(2.0)
+                if not more: break
+                r+=more
+            raw=" ".join(strip_ansi(r).replace("\r"," ").split())
+            s._log("TX %s  RX %s"%(c,raw[:220] if raw else "(no reply / timeout)"))
+            s.last_error=elm_error(r)
+            return r
+    def probe_ecu(s,wait=10.0):
+        r=s.cmd("0100",wait)
+        s.ecu_ok=pid_bytes(r,1,0x00) is not None
+        return s.ecu_ok,r
+    def init(s,proto,fallback=True):
+        s.flush(); time.sleep(0.2); s.flush()
+        r=s.cmd("ATZ",4)
+        for ln in strip_ansi(r).replace("\r","\n").splitlines():
+            if "ELM" in ln.upper(): s.banner=ln.strip().lstrip(">").strip()
+        for c in ("ATE0","ATL0","ATS1","ATH0","ATAT1","ATST96"):
+            s.cmd(c,2)
+        s.cmd("ATSP"+proto,3); s.proto=proto
+        ok,resp=s.probe_ecu(10.0)
+        if not ok and fallback and proto!="0":
+            s._log("No ECU reply on protocol %s (%s) - retrying ATSP0 auto search..."
+                   %(proto,elm_error(resp) or "timeout"))
+            s.cmd("ATSP0",3); s.proto="0"
+            ok,resp=s.probe_ecu(10.0)
+        dp=elm_clean_lines(s.cmd("ATDP",2),"ATDP")
+        s.protocol_desc=dp[0] if dp else ""
+        dpn=elm_clean_lines(s.cmd("ATDPN",2),"ATDPN")
+        if ok and dpn and dpn[0].strip()[:1].isdigit():
+            s.proto=dpn[0].strip()[0]
+        s._log("Protocol: %s (%s)  ECU 0100: %s"
+               %(s.proto,s.protocol_desc or "?", "answered" if ok else "NO REPLY"))
+        return {"banner":s.banner,"ecu_ok":ok,"proto":s.proto,
+                "desc":s.protocol_desc,"error":elm_error(resp)}
+    def close(s):
+        try: s.t.close()
+        except Exception: pass
 
 def probe_serial(port):
     for b in BAUDS:
         try:
             t=SerialT(port,b); t.write(b"ATZ\r"); r=t.read(1.6)
-            if any(k in r.upper() for k in ("ELM","OBD",">","V1.","V2.")):
-                return (port,b,r.strip().splitlines()[-1] if r.strip() else "ELM")
+            if any(k in r.upper() for k in ("ELM","OBD","V1.","V2.")):
+                banner=[ln.strip() for ln in strip_ansi(r).replace("\r","\n").splitlines()
+                        if "ELM" in ln.upper()]
+                return (port,b,banner[0].lstrip(">").strip() if banner else "ELM")
             t.close()
         except Exception: continue
     return None
@@ -1431,14 +1575,23 @@ def bt_adapter_ok():
 BT_MAC_FILE=os.path.expanduser("~/.config/anonymous-obd2/bluetooth-dongle.txt")
 def remembered_mac():
     try:
-        m=open(BT_MAC_FILE).read().strip().upper()
+        m=open(BT_MAC_FILE).read().splitlines()[0].strip().upper()
         return m if re.fullmatch(r"[0-9A-F:]{17}",m) else None
     except Exception:
         return None
-def remember_mac(mac):
+def remembered_proto():
     try:
+        lines=open(BT_MAC_FILE).read().splitlines()
+        if len(lines)>1 and lines[1].strip()[:1] in "0123456789A":
+            return lines[1].strip()[0]
+    except Exception:
+        pass
+    return None
+def remember_mac(mac,proto=None):
+    try:
+        if proto is None: proto=remembered_proto()
         os.makedirs(os.path.dirname(BT_MAC_FILE),exist_ok=True)
-        open(BT_MAC_FILE,"w").write(mac.upper()+"\n")
+        open(BT_MAC_FILE,"w").write(mac.upper()+"\n"+((proto+"\n") if proto else ""))
     except Exception:
         pass
 def clean_bt_name(mac,name):
@@ -1771,8 +1924,8 @@ class VehiclePicker(Gtk.Window):
 
 class App(Gtk.Window):
     def __init__(s):
-        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.7")
-        s.elm=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
+        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.8")
+        s.elm=None;s.elm_port=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
         s.history={};s.graph_pid='RPM';s.recording=False;s.record_file=None;s.supported=None;s.advanced={};s.dyno=None
         css=Gtk.CssProvider();css.load_from_data(b"""
         window{background:#050807} button{background:#102018;color:#eafff0;border:4px solid #19c37d;
@@ -1789,7 +1942,7 @@ class App(Gtk.Window):
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,600)
         s.set_decorated(False);s.fullscreen()
         box=Gtk.Box(orientation=1,spacing=6);s.add(box)
-        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.7  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
+        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.8  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
         box.pack_start(title,False,False,4)
         s.nav=[]  # (widget,row,col)
         r1=Gtk.Box(spacing=6);box.pack_start(r1,False,False,2)
@@ -1859,7 +2012,7 @@ class App(Gtk.Window):
         GLib.timeout_add(300,lambda:(s.present(),s.select(s.idx),False)[2])
         GLib.timeout_add(1500,lambda:(s.select(s.idx,False),False)[1])
         GLib.timeout_add(2000,s._refocus)
-        s.log("POWERHOUSE 1.4.7 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
+        s.log("POWERHOUSE 1.4.8 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
         if "--vehicle" in sys.argv: GLib.timeout_add(900,lambda:(s.open_vehicle(),False)[1])
     def select(s,i,focus=True):
         # Manual highlight: arrows move THIS, visible even if Gtk focus is lost.
@@ -1958,7 +2111,8 @@ class App(Gtk.Window):
             return True
         return False
     def log(s,m):
-        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),str(m)+"\n"),s.status.set_text(str(m)))[0])
+        m=strip_ansi(str(m))
+        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),m+"\n"),s.status.set_text(m))[0])
     def set_port(s,p):
         vals=[r[0] for r in s.port.get_model()]
         if p not in vals: s.port.append_text(p)
@@ -1979,7 +2133,7 @@ class App(Gtk.Window):
     def set_vehicle(s,make,model,year):
         s.vehicle={"make":make,"model":model,"year":year}
         idx,note=proto_for(make,year or 0);s.proto.set_active(idx)
-        s.log("Vehicle: %s %s %s - protocol set to %s. %s"%(year or "",make,model,PROTOS[idx],note))
+        s.log("Vehicle: %s - protocol set to %s. %s"%(vehicle_label(s.vehicle),PROTOS[idx],note))
         try:
             d=os.path.expanduser("~/.config/anonymous-obd2");os.makedirs(d,exist_ok=True)
             fp=os.path.join(d,"previous-vehicles.json")
@@ -1989,9 +2143,9 @@ class App(Gtk.Window):
         except Exception: pass
     def scan_vehicle(s):
         v=s.vehicle or {}
-        s.log("Scanning %s %s %s: auto-detect dongle, connect, read codes + VIN..."%(v.get("year",""),v.get("make",""),v.get("model","")))
+        s.log("Scanning %s: auto-detect dongle, connect, read codes + VIN..."%vehicle_label(s.vehicle))
         s.pending_scan=True
-        if s.elm:
+        if s.elm or remembered_mac():
             s.pending_scan=False;s.codes();s.vin()
         else:
             s.autodetect()
@@ -2074,7 +2228,7 @@ class App(Gtk.Window):
             except Exception:
                 pass
         return False
-    def _try_bt_candidate(s,addr,name):
+    def _try_bt_candidate(s,addr,name,connect_now=False):
         s.log("Pairing %s %s (PIN 1234/0000)..."%(name,addr))
         paired=s._pair_one(addr,name)
         s.log("Pair result %s: %s"%(name,"paired/trusted" if paired else "not confirmed - still trying rfcomm"))
@@ -2105,7 +2259,10 @@ class App(Gtk.Window):
         s.found=[("/dev/rfcomm0",r[1],r[2])]
         s.log("ELM ANSWERED: %s %s - %s. Remembered for next time. Connecting..."%(name,addr,r[2]))
         GLib.idle_add(s.set_port,"/dev/rfcomm0")
-        GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
+        if connect_now:
+            s._connect("/dev/rfcomm0")
+        else:
+            GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
         return True
     def _bt_pair(s):
         devs=bt_devices(True,log=s.log)
@@ -2129,11 +2286,14 @@ class App(Gtk.Window):
     def connect_dongle(s,*_):
         p=(s.port.get_active_text() or "").strip()
         if not p: s.log("No port selected - tap AUTO-DETECT.");return
+        if s.elm and s.elm_port==p and (not p.startswith("/dev/rfcomm") or os.path.exists(p)):
+            s.log("Already connected on %s (%s) - reusing session. Live Data / Read Codes / VIN ready."
+                   %(p,s.elm.banner or "ELM"));return
         s.log("Connecting "+p+" ...")
         threading.Thread(target=s._connect,args=(p,),daemon=True).start()
     def _connect(s,p):
         try:
-            if s.elm: s.elm.close()
+            if s.elm: s.elm.close(); s.elm=None
             if p.startswith("tcp://"):
                 h,pt=p[6:].rsplit(":",1);t=TcpT(h,int(pt))
             elif p.startswith("ble://"):
@@ -2145,17 +2305,51 @@ class App(Gtk.Window):
                 try: t=SerialT(p,baud)
                 except PermissionError:
                     raise RuntimeError("Permission on %s - log out/in once (dialout group) or replug cable."%p)
-            s.elm=Elm(t);proto=(s.proto.get_active_text() or "0")[0]
-            r=s.elm.init(proto)
-            s.log("Connected: "+(r.strip().splitlines()[-1] if r.strip() else p)+"  Protocol "+proto)
-            s.log(s.elm.cmd("ATI").strip()+" | "+s.elm.cmd("ATDP").strip())
+            s.elm=Elm(t,log=s.log);s.elm_port=p
+            proto=(s.proto.get_active_text() or "0")[0]
+            if proto=="0" and p.startswith("/dev/rfcomm") and remembered_proto():
+                proto=remembered_proto()
+                s.log("Using remembered working protocol %s for this dongle."%proto)
+            info=s.elm.init(proto)
+            s.log("Connected: %s  Protocol %s (%s)"%(info["banner"] or p,info["proto"],info["desc"] or "?"))
+            if info["ecu_ok"]:
+                s.log("ECU answered 0100 - Live Data / Read Codes / VIN ready.")
+                if p.startswith("/dev/rfcomm") and remembered_mac():
+                    remember_mac(remembered_mac(),info["proto"])
+            else:
+                s.log("ELM connected but ECU did not reply (%s). Ignition/engine ON? Dongle seated in OBD port? Then tap Connect or Read Codes to retry."
+                      %(info["error"] or "timeout"))
             if s.pending_scan:
-                s.pending_scan=False;s.codes();s.vin()
+                s.pending_scan=False
+                if info["ecu_ok"]: s.codes();s.vin()
+            return info["ecu_ok"]
         except Exception as e:
+            s.elm=None;s.elm_port=None
             s.log("Connect failed: %s (dongle power, ignition ON, try AUTO-DETECT / Bluetooth Pair)"%e)
+            return False
+    def ensure_session(s):
+        """Reuse live session; rebind remembered dongle once if rfcomm
+        vanished. Runs in worker threads (may block on pairing)."""
+        if s.elm and (not (s.elm_port or "").startswith("/dev/rfcomm")
+                      or os.path.exists(s.elm_port)):
+            return True
+        if s.elm:
+            s.log("Bluetooth serial %s vanished - rebinding remembered dongle once..."%s.elm_port)
+            try: s.elm.close()
+            except Exception: pass
+            s.elm=None;s.elm_port=None
+        mac=remembered_mac()
+        if mac:
+            s.log("Reconnecting remembered dongle %s..."%mac)
+            if s._try_bt_candidate(mac,"remembered dongle",connect_now=True) and s.elm:
+                return True
+            s.log("Reconnect failed - Bluetooth Pair again (dongle flashing, ignition ON, phone Bluetooth OFF).")
+            return False
+        s.log("Connect first - AUTO-DETECT or Bluetooth Pair.")
+        return False
     def need(s):
-        if not s.elm: s.log("Connect first.");return False
-        return True
+        if s.elm or remembered_mac(): return True
+        s.log("Connect first - AUTO-DETECT or Bluetooth Pair.");return False
     def toggle_live(s,*_):
         if not s.need(): return
         s.live=not s.live
@@ -2165,14 +2359,17 @@ class App(Gtk.Window):
         found=set()
         for base in (0x00,0x20,0x40,0x60,0x80,0xA0):
             if base and (base not in found): continue
-            r=s.elm.cmd("01%02X"%base,2.0); found|=supported_from(r,base)
+            r=s.elm.cmd("01%02X"%base,10.0 if base==0 else 3.0); found|=supported_from(r,base)
         s.supported=found or None
         return found
     def _live(s):
+        if not s.ensure_session(): s.live=False;return
         try: s.discover_supported()
         except Exception: s.supported=None
+        if s.elm: s.elm.verbose=False  # TX/RX log would flood while polling
         poll=[pid for pid in sorted(PIDS) if not s.supported or pid in s.supported]
         if s.supported: s.log("Supported PIDs: %d reported, polling %d known live PIDs."%(len(s.supported),len(poll)))
+        empty_cycles=0
         while s.live and s.elm:
             rows=[];snapshot={}
             for pid in poll:
@@ -2184,6 +2381,12 @@ class App(Gtk.Window):
                 hist=s.history.setdefault(name,collections.deque(maxlen=180));hist.append(v)
                 mn,mx,av=stats(list(hist))
                 rows.append((name,"%.2f"%v,"%.2f"%mn,"%.2f"%mx,"%.2f"%av))
+            if snapshot: empty_cycles=0
+            else:
+                empty_cycles+=1
+                if empty_cycles==1:
+                    s.log("Live Data: ECU not replying to PIDs (%s). Ignition/engine ON?"
+                          %((s.elm.last_error if s.elm else None) or "no reply"))
             if s.recording and snapshot: s.write_record(snapshot)
             def upd(rows=rows):
                 s.store.clear()
@@ -2195,6 +2398,7 @@ class App(Gtk.Window):
                     s.graph_label.set_text("GRAPH: %s  now %.2f  min %.2f  max %.2f  avg %.2f  (%d samples)"%(
                         s.graph_pid,hist[-1],mn,mx,av,len(hist)))
             GLib.idle_add(upd);time.sleep(0.3)
+        if s.elm: s.elm.verbose=True
     def on_pid_row(s,sel):
         model,it=sel.get_selected()
         if it:
@@ -2248,24 +2452,28 @@ class App(Gtk.Window):
                 row={"time":time.strftime("%H:%M:%S")};row.update(snapshot);wr.writerow(row)
         except Exception as e: s.log("Record failed: %s"%e)
     def parse_dtcs(s,r):
-        hx=[int(x,16) for x in re.findall(r"[0-9A-F]{2}",r.upper())];codes=[]
-        for i in range(len(hx)-1):
-            a,b=hx[i],hx[i+1]
-            if a==0 and b==0: continue
-            if a in (0x43,0x47,0x4A): continue
-            letter="PCBU"[(a>>6)&3];code="%s%d%X%02X"%(letter,(a>>4)&3,a&0xF,b)
-            if code not in codes and not code.endswith("000"): codes.append(code)
-        return codes
+        return parse_dtcs_mode(r,3)[0]
     def codes(s):
         if not s.need(): return
-        for label,cmd in (("Stored","03"),("Pending","07"),("Permanent","0A")):
-            r=s.elm.cmd(cmd,3);cs=s.parse_dtcs(r)
-            s.log(label+": "+(", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs) if cs else "none / no reply"))
+        threading.Thread(target=s._codes,daemon=True).start()
+    def _codes(s):
+        if not s.ensure_session(): return
+        for label,mode in (("Stored",0x03),("Pending",0x07),("Permanent",0x0A)):
+            r=s.elm.cmd("%02X"%mode,8)
+            cs,replied,err=parse_dtcs_mode(r,mode)
+            if cs:
+                s.log(label+": "+", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs))
+            elif replied:
+                s.log(label+": none - ECU replied, no codes")
+            else:
+                s.log(label+": no reply from ECU (%s) - ignition/engine ON?"
+                      %(err or "timeout"))
     def freeze(s):
         if not s.need(): return
         threading.Thread(target=s._freeze,daemon=True).start()
     def _freeze(s):
-        code=freeze_dtc(s.elm.cmd("020200",3))
+        if not s.ensure_session(): return
+        code=freeze_dtc(s.elm.cmd("020200",8))
         lines=["FREEZE FRAME (snapshot when the fault set):",
                "  Fault that set it: %s %s"%(code,DTC.get(code,"")) if code else "  No freeze-frame fault stored."]
         got=0
@@ -2280,6 +2488,7 @@ class App(Gtk.Window):
         if not s.need(): return
         threading.Thread(target=s._advanced,args=(kind,),daemon=True).start()
     def _advanced(s,kind):
+        if not s.ensure_session(): return
         try:
             if kind=="readiness":
                 lines=["READINESS MONITORS:"]
@@ -2328,30 +2537,56 @@ class App(Gtk.Window):
             s.log("Advanced %s failed: %s"%(kind,e))
     def vin(s):
         if not s.need(): return
-        s.log("VIN: "+s.elm.cmd("0902",4).strip())
-        s.log("Calibration: "+s.elm.cmd("0904",3).strip()+" ECU: "+s.elm.cmd("090A",3).strip())
+        threading.Thread(target=s._vin,daemon=True).start()
+    def _vin(s):
+        if not s.ensure_session(): return
+        r=s.elm.cmd("0902",8); v=parse_vin(r)
+        s.log("VIN: "+v if v else
+              "VIN: no valid reply from ECU (%s) - ignition/engine ON? Some cars do not report VIN over generic OBD2."
+              %(elm_error(r) or "timeout / not supported"))
+        cal=parse_mode09_text(s.elm.cmd("0904",5),0x04)
+        ecu=parse_mode09_text(s.elm.cmd("090A",5),0x0A)
+        s.log("Calibration: %s   ECU: %s"%(cal or "no valid reply",ecu or "no valid reply"))
     def clear(s,*_):
         if not s.need(): return
         d=Gtk.MessageDialog(parent=s,flags=0,type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.YES_NO,text="Clear fault codes? This turns the light off until faults return.")
-        if d.run()==Gtk.ResponseType.YES: s.log("Clear: "+s.elm.cmd("04",3).strip())
+        yes=d.run()==Gtk.ResponseType.YES
         d.destroy()
+        if yes: threading.Thread(target=s._clear,daemon=True).start()
+    def _clear(s):
+        if not s.ensure_session(): return
+        r=s.elm.cmd("04",8)
+        if 0x44 in hex_bytes(r):
+            s.log("Clear: ECU confirmed codes cleared (44).")
+        else:
+            s.log("Clear: no confirmation from ECU (%s) - ignition/engine ON?"
+                  %(elm_error(r) or "timeout"))
     def save(s):
         d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
         fn=os.path.join(d,time.strftime("report-%Y%m%d-%H%M%S.txt"))
         buf=s.logv.get_buffer()
-        head=("Vehicle: %s %s %s\n"%(s.vehicle.get("year",""),s.vehicle.get("make",""),s.vehicle.get("model",""))) if s.vehicle else ""
+        head="Vehicle: %s\n"%vehicle_label(s.vehicle)
         adv="\n\n".join(s.advanced.values())
-        open(fn,"w").write(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else ""))
+        open(fn,"w").write(strip_ansi(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else "")))
         s.log("Saved "+fn)
 
 if __name__=="__main__":
     App();Gtk.main()
-PAYLOAD_EVADN_OBD2
-
-install_payload anonymous-obd2-powerhouse <<'PAYLOAD_ANONYMOUS_OBD2_POWERHOUSE'
+OBD2_EOF_2
+check_payload "$TMP/p2" py
+cat > "$TMP/p3" <<'OBD2_EOF_3'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 POWERHOUSE 1.4.7 - legal diagnostics only.
+# ANONYMOUS OBD2 POWERHOUSE 1.4.8 - legal diagnostics only.
+# 1.4.8 ELM SESSION: prompt-wait init (flush, ATZ, ATE0, ATL0, ATS1
+# spaces kept, ATH0, ATAT1, ATST96, ATSPx, 0100 ECU probe up to 10s,
+# SEARCHING handled, forced-protocol fail retries ATSP0 auto once,
+# ATDP/ATDPN logged, working protocol remembered with dongle MAC).
+# TX/RX raw logged. Parsers validate: banner/echo/prompt stripped,
+# DTC only from 43/47/4A payloads ('none' only on real zero reply),
+# VIN 0902 assembled + 17-char validated, never the ELM banner.
+# Live/Codes/VIN reuse the session; vanished rfcomm rebinds the
+# remembered dongle once. ANSI stripped from log/report.
 # 1.4.7: POWERHOUSE is back in the upgrade payloads (it was missing
 # since 1.3.7, so Josh's Vaio kept launching the stale 1.3.7 copy).
 # App.connect() renamed connect_dongle - it shadowed Gtk.Widget.connect,
@@ -2430,8 +2665,99 @@ WIFI=[("192.168.0.10",35000),("192.168.1.10",35000),("192.168.0.1",35000),
 ("10.0.0.10",35000),("192.168.1.1",35000),("192.168.4.1",35000)]
 
 # ---------- advanced diagnostics: pure parsers (unit-tested) ----------
+# ---------- ELM reply cleaning / validation (unit-tested) ----------
+ANSI_RE=re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b\][^\x07]*\x07")
+def strip_ansi(t):
+    return ANSI_RE.sub("",t or "")
+def elm_clean_lines(r,cmd=None):
+    """Reply lines minus ANSI, prompt, command echo, ELM banner, SEARCHING."""
+    out=[]
+    for raw in strip_ansi(r).replace("\r","\n").splitlines():
+        ln=raw.strip().lstrip(">").strip()
+        if not ln: continue
+        up=ln.upper()
+        if cmd and up.replace(" ","")==cmd.upper().replace(" ",""): continue
+        if "ELM327" in up or up.startswith("ELM"): continue
+        if up.rstrip(".")=="SEARCHING": continue
+        out.append(ln)
+    return out
+def elm_error(r):
+    """Plain-English ELM/ECU error kind, or None."""
+    up=strip_ansi(r).upper()
+    for k,msg in (("UNABLE TO CONNECT","unable to connect to ECU"),
+                  ("BUS INIT","bus init error - ECU did not wake"),
+                  ("NO DATA","no data from ECU"),
+                  ("CAN ERROR","CAN bus error"),
+                  ("BUFFER FULL","ELM buffer full"),
+                  ("STOPPED","ELM stopped the request"),
+                  ("DATA ERROR","data error from ECU"),
+                  ("ERROR","ELM reported an error")):
+        if k in up: return msg
+    if any(ln.strip()=="?" for ln in strip_ansi(r).splitlines()):
+        return "ELM did not understand the command"
+    return None
 def hex_bytes(r):
-    return [int(x,16) for x in re.findall(r"[0-9A-F]{2}",(r or "").upper())]
+    """Hex bytes from clean reply lines only (banner/echo never parsed)."""
+    out=[]
+    for ln in elm_clean_lines(r):
+        ln=re.sub(r"^[0-9A-Fa-f]:\s*","",ln)  # ELM multi-frame line index
+        if not re.fullmatch(r"[0-9A-Fa-f ]+",ln): continue
+        for tok in ln.split():
+            if len(tok)==2:
+                out.append(int(tok,16))
+            elif len(tok)>2 and len(tok)%2==0:
+                out+=[int(tok[i:i+2],16) for i in range(0,len(tok),2)]
+            # 3-char token = CAN header id (headers off, but be safe): skip
+    return out
+def parse_dtcs_mode(r,mode):
+    """(codes, ecu_replied, error). 'none' is only honest when the ECU
+    actually replied 43/47/4A with zero codes."""
+    err=elm_error(r); hx=hex_bytes(r); marker=0x40+mode; codes=[]; replied=False
+    i=0
+    while i<len(hx):
+        if hx[i]!=marker: i+=1; continue
+        replied=True; rest=[]
+        j=i+1
+        while j<len(hx) and hx[j]!=marker:
+            rest.append(hx[j]); j+=1
+        # CAN form: 43 <count> <pairs...>; count only when it fits exactly
+        if rest and rest[0]<=32 and len(rest)-1==rest[0]*2:
+            rest=rest[1:]
+        for k in range(0,len(rest)-1,2):
+            a,b=rest[k],rest[k+1]
+            if a==0 and b==0: continue
+            code="%s%d%X%02X"%("PCBU"[(a>>6)&3],(a>>4)&3,a&0xF,b)
+            if code not in codes: codes.append(code)
+        i=j
+    return codes,replied,err
+def _mode09_bytes(r,pid):
+    hx=hex_bytes(r); out=[]; i=0
+    while i<len(hx)-1:
+        if hx[i]==0x49 and hx[i+1]==pid:
+            j=i+2
+            if j<len(hx) and hx[j]<=0x20: j+=1  # count / sequence byte
+            while j<len(hx) and not (hx[j]==0x49 and j+1<len(hx) and hx[j+1]==pid):
+                out.append(hx[j]); j+=1
+            i=j
+        else:
+            i+=1
+    return out
+def parse_vin(r):
+    """17-char VIN from 0902, or None. Never the ELM banner."""
+    raw=bytes(_mode09_bytes(r,0x02)).decode("ascii","ignore")
+    m=re.search(r"[A-HJ-NPR-Z0-9]{17}",raw.upper())
+    if m and "ELM" not in m.group(0): return m.group(0)
+    return None
+def parse_mode09_text(r,pid):
+    raw=bytes(_mode09_bytes(r,pid)).decode("ascii","ignore")
+    txt=" ".join("".join(ch if 32<=ord(ch)<127 else " " for ch in raw).split())
+    if len(txt)<2 or "ELM327" in txt.upper(): return None
+    return txt
+def vehicle_label(v):
+    if not v: return "vehicle not set"
+    parts=[str(v.get(k)).strip() for k in ("year","make","model")
+           if v.get(k) not in (None,"","None")]
+    return " ".join(parts) if parts else "vehicle not set"
 def pid_bytes(r,mode,pid):
     """Data bytes after <mode+0x40> <pid> in an ELM reply, or None."""
     hx=hex_bytes(r)
@@ -2804,7 +3130,7 @@ class DynoWindow(Gtk.Window):
                                  "%.0f"%(sm.get("nm") or 0)])
             v=s.app.vehicle or {}
             lines=["ANONYMOUS OBD2 DYNO RUN (virtual dyno estimate, not a certified dyno)",
-                   "Vehicle: %s %s %s"%(v.get("year",""),v.get("make",""),v.get("model","")),
+                   "Vehicle: %s"%vehicle_label(v),
                    "Mass used: %d kg (car + driver + fuel)"%s.mass,
                    "Peak wheel power: %.0f kW (%.0f hp) @ %.0f rpm"%(summ["peak_kw_wheel"],summ["peak_kw_wheel"]*1.341,summ["peak_rpm"]),
                    "Peak engine power est (15%% drivetrain loss): %.0f kW (%.0f hp)"%(summ["peak_kw_engine"],summ["peak_kw_engine"]*1.341),
@@ -2836,6 +3162,7 @@ class DynoWindow(Gtk.Window):
             elm=s.app.elm
             if not elm:
                 time.sleep(0.4);continue
+            elm.verbose=False
             try:
                 rpm=pid_value(elm.cmd("010C",0.9),0x0C)
                 speed=pid_value(elm.cmd("010D",0.9),0x0D)
@@ -2935,6 +3262,10 @@ class SerialT:
             a[2]=a[2]&~termios.PARENB&~termios.CSTOPB&~termios.CSIZE|termios.CS8
             termios.tcsetattr(s.fd,termios.TCSANOW,a); termios.tcflush(s.fd,termios.TCIOFLUSH)
     def write(s,d): os.write(s.fd,d)
+    def flush(s):
+        try:
+            if termios: termios.tcflush(s.fd,termios.TCIOFLUSH)
+        except Exception: pass
     def read(s,t=2.0):
         end=time.time()+t;out=b""
         while time.time()<end:
@@ -2954,6 +3285,13 @@ class TcpT:
     def __init__(s,host,port):
         s.sock=socket.create_connection((host,port),timeout=3);s.sock.settimeout(0.2)
     def write(s,d): s.sock.sendall(d)
+    def flush(s):
+        try:
+            s.sock.settimeout(0.05)
+            while s.sock.recv(4096): pass
+        except Exception: pass
+        try: s.sock.settimeout(0.2)
+        except Exception: pass
     def read(s,t=2.0):
         end=time.time()+t;out=b""
         while time.time()<end:
@@ -2990,6 +3328,7 @@ class BleT:
                 except Exception: pass
         s.loop.run_until_complete(setup())
         if not s.wchar: raise RuntimeError("BLE dongle found but no writable characteristic")
+    def flush(s): s.buf=b""
     def write(s,d):
         s.loop.run_until_complete(s.client.write_gatt_char(s.wchar,d,response=False))
     def read(s,t=2.0):
@@ -3002,21 +3341,71 @@ class BleT:
         except Exception: pass
 
 class Elm:
-    def __init__(s,t): s.t=t;s.lock=threading.Lock()
+    """One ELM session: prompt-wait commands, TX/RX raw log, ECU probe."""
+    def __init__(s,t,log=None):
+        s.t=t;s.lock=threading.Lock();s.log=log;s.verbose=True
+        s.banner="";s.proto=None;s.protocol_desc="";s.ecu_ok=False;s.last_error=None
+    def _log(s,m):
+        if s.log and s.verbose:
+            try: s.log(m)
+            except Exception: pass
+    def flush(s):
+        try: s.t.flush()
+        except Exception:
+            try: s.t.read(0.3)
+            except Exception: pass
     def cmd(s,c,wait=2.0):
         with s.lock:
-            s.t.write((c+"\r").encode()); return s.t.read(wait)
-    def init(s,proto):
-        r=s.cmd("ATZ",3); s.cmd("ATE0");s.cmd("ATL0");s.cmd("ATS0");s.cmd("ATH0")
-        s.cmd("ATSP"+proto,3); return r
-    def close(s): s.t.close()
+            start=time.time()
+            s.t.write((c+"\r").encode()); r=s.t.read(wait)
+            while ">" not in r and "SEARCHING" in strip_ansi(r).upper() \
+                    and time.time()-start<max(wait,10.0):
+                more=s.t.read(2.0)
+                if not more: break
+                r+=more
+            raw=" ".join(strip_ansi(r).replace("\r"," ").split())
+            s._log("TX %s  RX %s"%(c,raw[:220] if raw else "(no reply / timeout)"))
+            s.last_error=elm_error(r)
+            return r
+    def probe_ecu(s,wait=10.0):
+        r=s.cmd("0100",wait)
+        s.ecu_ok=pid_bytes(r,1,0x00) is not None
+        return s.ecu_ok,r
+    def init(s,proto,fallback=True):
+        s.flush(); time.sleep(0.2); s.flush()
+        r=s.cmd("ATZ",4)
+        for ln in strip_ansi(r).replace("\r","\n").splitlines():
+            if "ELM" in ln.upper(): s.banner=ln.strip().lstrip(">").strip()
+        for c in ("ATE0","ATL0","ATS1","ATH0","ATAT1","ATST96"):
+            s.cmd(c,2)
+        s.cmd("ATSP"+proto,3); s.proto=proto
+        ok,resp=s.probe_ecu(10.0)
+        if not ok and fallback and proto!="0":
+            s._log("No ECU reply on protocol %s (%s) - retrying ATSP0 auto search..."
+                   %(proto,elm_error(resp) or "timeout"))
+            s.cmd("ATSP0",3); s.proto="0"
+            ok,resp=s.probe_ecu(10.0)
+        dp=elm_clean_lines(s.cmd("ATDP",2),"ATDP")
+        s.protocol_desc=dp[0] if dp else ""
+        dpn=elm_clean_lines(s.cmd("ATDPN",2),"ATDPN")
+        if ok and dpn and dpn[0].strip()[:1].isdigit():
+            s.proto=dpn[0].strip()[0]
+        s._log("Protocol: %s (%s)  ECU 0100: %s"
+               %(s.proto,s.protocol_desc or "?", "answered" if ok else "NO REPLY"))
+        return {"banner":s.banner,"ecu_ok":ok,"proto":s.proto,
+                "desc":s.protocol_desc,"error":elm_error(resp)}
+    def close(s):
+        try: s.t.close()
+        except Exception: pass
 
 def probe_serial(port):
     for b in BAUDS:
         try:
             t=SerialT(port,b); t.write(b"ATZ\r"); r=t.read(1.6)
-            if any(k in r.upper() for k in ("ELM","OBD",">","V1.","V2.")):
-                return (port,b,r.strip().splitlines()[-1] if r.strip() else "ELM")
+            if any(k in r.upper() for k in ("ELM","OBD","V1.","V2.")):
+                banner=[ln.strip() for ln in strip_ansi(r).replace("\r","\n").splitlines()
+                        if "ELM" in ln.upper()]
+                return (port,b,banner[0].lstrip(">").strip() if banner else "ELM")
             t.close()
         except Exception: continue
     return None
@@ -3053,14 +3442,23 @@ def bt_adapter_ok():
 BT_MAC_FILE=os.path.expanduser("~/.config/anonymous-obd2/bluetooth-dongle.txt")
 def remembered_mac():
     try:
-        m=open(BT_MAC_FILE).read().strip().upper()
+        m=open(BT_MAC_FILE).read().splitlines()[0].strip().upper()
         return m if re.fullmatch(r"[0-9A-F:]{17}",m) else None
     except Exception:
         return None
-def remember_mac(mac):
+def remembered_proto():
     try:
+        lines=open(BT_MAC_FILE).read().splitlines()
+        if len(lines)>1 and lines[1].strip()[:1] in "0123456789A":
+            return lines[1].strip()[0]
+    except Exception:
+        pass
+    return None
+def remember_mac(mac,proto=None):
+    try:
+        if proto is None: proto=remembered_proto()
         os.makedirs(os.path.dirname(BT_MAC_FILE),exist_ok=True)
-        open(BT_MAC_FILE,"w").write(mac.upper()+"\n")
+        open(BT_MAC_FILE,"w").write(mac.upper()+"\n"+((proto+"\n") if proto else ""))
     except Exception:
         pass
 def clean_bt_name(mac,name):
@@ -3393,8 +3791,8 @@ class VehiclePicker(Gtk.Window):
 
 class App(Gtk.Window):
     def __init__(s):
-        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.7")
-        s.elm=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
+        super().__init__(title="ANONYMOUS OBD2 POWERHOUSE 1.4.8")
+        s.elm=None;s.elm_port=None;s.found=[];s.live=False;s.vehicle=None;s.pending_scan=False;s.picker=None
         s.history={};s.graph_pid='RPM';s.recording=False;s.record_file=None;s.supported=None;s.advanced={};s.dyno=None
         css=Gtk.CssProvider();css.load_from_data(b"""
         window{background:#050807} button{background:#102018;color:#eafff0;border:4px solid #19c37d;
@@ -3411,7 +3809,7 @@ class App(Gtk.Window):
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,600)
         s.set_decorated(False);s.fullscreen()
         box=Gtk.Box(orientation=1,spacing=6);s.add(box)
-        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.7  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
+        title=Gtk.Label(label="ANONYMOUS OBD2 POWERHOUSE 1.4.8  —  MAIN MENU button / Esc / Backspace = back to main menu  •  Arrows move  •  Enter select  •  Super desktop")
         box.pack_start(title,False,False,4)
         s.nav=[]  # (widget,row,col)
         r1=Gtk.Box(spacing=6);box.pack_start(r1,False,False,2)
@@ -3481,7 +3879,7 @@ class App(Gtk.Window):
         GLib.timeout_add(300,lambda:(s.present(),s.select(s.idx),False)[2])
         GLib.timeout_add(1500,lambda:(s.select(s.idx,False),False)[1])
         GLib.timeout_add(2000,s._refocus)
-        s.log("POWERHOUSE 1.4.7 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
+        s.log("POWERHOUSE 1.4.8 ready - Bluetooth Pair for the HH dongle, or AUTO-DETECT.")
         if "--vehicle" in sys.argv: GLib.timeout_add(900,lambda:(s.open_vehicle(),False)[1])
     def select(s,i,focus=True):
         # Manual highlight: arrows move THIS, visible even if Gtk focus is lost.
@@ -3580,7 +3978,8 @@ class App(Gtk.Window):
             return True
         return False
     def log(s,m):
-        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),str(m)+"\n"),s.status.set_text(str(m)))[0])
+        m=strip_ansi(str(m))
+        GLib.idle_add(lambda:(s.logv.get_buffer().insert(s.logv.get_buffer().get_end_iter(),m+"\n"),s.status.set_text(m))[0])
     def set_port(s,p):
         vals=[r[0] for r in s.port.get_model()]
         if p not in vals: s.port.append_text(p)
@@ -3601,7 +4000,7 @@ class App(Gtk.Window):
     def set_vehicle(s,make,model,year):
         s.vehicle={"make":make,"model":model,"year":year}
         idx,note=proto_for(make,year or 0);s.proto.set_active(idx)
-        s.log("Vehicle: %s %s %s - protocol set to %s. %s"%(year or "",make,model,PROTOS[idx],note))
+        s.log("Vehicle: %s - protocol set to %s. %s"%(vehicle_label(s.vehicle),PROTOS[idx],note))
         try:
             d=os.path.expanduser("~/.config/anonymous-obd2");os.makedirs(d,exist_ok=True)
             fp=os.path.join(d,"previous-vehicles.json")
@@ -3611,9 +4010,9 @@ class App(Gtk.Window):
         except Exception: pass
     def scan_vehicle(s):
         v=s.vehicle or {}
-        s.log("Scanning %s %s %s: auto-detect dongle, connect, read codes + VIN..."%(v.get("year",""),v.get("make",""),v.get("model","")))
+        s.log("Scanning %s: auto-detect dongle, connect, read codes + VIN..."%vehicle_label(s.vehicle))
         s.pending_scan=True
-        if s.elm:
+        if s.elm or remembered_mac():
             s.pending_scan=False;s.codes();s.vin()
         else:
             s.autodetect()
@@ -3696,7 +4095,7 @@ class App(Gtk.Window):
             except Exception:
                 pass
         return False
-    def _try_bt_candidate(s,addr,name):
+    def _try_bt_candidate(s,addr,name,connect_now=False):
         s.log("Pairing %s %s (PIN 1234/0000)..."%(name,addr))
         paired=s._pair_one(addr,name)
         s.log("Pair result %s: %s"%(name,"paired/trusted" if paired else "not confirmed - still trying rfcomm"))
@@ -3727,7 +4126,10 @@ class App(Gtk.Window):
         s.found=[("/dev/rfcomm0",r[1],r[2])]
         s.log("ELM ANSWERED: %s %s - %s. Remembered for next time. Connecting..."%(name,addr,r[2]))
         GLib.idle_add(s.set_port,"/dev/rfcomm0")
-        GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
+        if connect_now:
+            s._connect("/dev/rfcomm0")
+        else:
+            GLib.timeout_add(600,lambda:(s.connect_dongle(),False)[1])
         return True
     def _bt_pair(s):
         devs=bt_devices(True,log=s.log)
@@ -3751,11 +4153,14 @@ class App(Gtk.Window):
     def connect_dongle(s,*_):
         p=(s.port.get_active_text() or "").strip()
         if not p: s.log("No port selected - tap AUTO-DETECT.");return
+        if s.elm and s.elm_port==p and (not p.startswith("/dev/rfcomm") or os.path.exists(p)):
+            s.log("Already connected on %s (%s) - reusing session. Live Data / Read Codes / VIN ready."
+                   %(p,s.elm.banner or "ELM"));return
         s.log("Connecting "+p+" ...")
         threading.Thread(target=s._connect,args=(p,),daemon=True).start()
     def _connect(s,p):
         try:
-            if s.elm: s.elm.close()
+            if s.elm: s.elm.close(); s.elm=None
             if p.startswith("tcp://"):
                 h,pt=p[6:].rsplit(":",1);t=TcpT(h,int(pt))
             elif p.startswith("ble://"):
@@ -3767,17 +4172,51 @@ class App(Gtk.Window):
                 try: t=SerialT(p,baud)
                 except PermissionError:
                     raise RuntimeError("Permission on %s - log out/in once (dialout group) or replug cable."%p)
-            s.elm=Elm(t);proto=(s.proto.get_active_text() or "0")[0]
-            r=s.elm.init(proto)
-            s.log("Connected: "+(r.strip().splitlines()[-1] if r.strip() else p)+"  Protocol "+proto)
-            s.log(s.elm.cmd("ATI").strip()+" | "+s.elm.cmd("ATDP").strip())
+            s.elm=Elm(t,log=s.log);s.elm_port=p
+            proto=(s.proto.get_active_text() or "0")[0]
+            if proto=="0" and p.startswith("/dev/rfcomm") and remembered_proto():
+                proto=remembered_proto()
+                s.log("Using remembered working protocol %s for this dongle."%proto)
+            info=s.elm.init(proto)
+            s.log("Connected: %s  Protocol %s (%s)"%(info["banner"] or p,info["proto"],info["desc"] or "?"))
+            if info["ecu_ok"]:
+                s.log("ECU answered 0100 - Live Data / Read Codes / VIN ready.")
+                if p.startswith("/dev/rfcomm") and remembered_mac():
+                    remember_mac(remembered_mac(),info["proto"])
+            else:
+                s.log("ELM connected but ECU did not reply (%s). Ignition/engine ON? Dongle seated in OBD port? Then tap Connect or Read Codes to retry."
+                      %(info["error"] or "timeout"))
             if s.pending_scan:
-                s.pending_scan=False;s.codes();s.vin()
+                s.pending_scan=False
+                if info["ecu_ok"]: s.codes();s.vin()
+            return info["ecu_ok"]
         except Exception as e:
+            s.elm=None;s.elm_port=None
             s.log("Connect failed: %s (dongle power, ignition ON, try AUTO-DETECT / Bluetooth Pair)"%e)
+            return False
+    def ensure_session(s):
+        """Reuse live session; rebind remembered dongle once if rfcomm
+        vanished. Runs in worker threads (may block on pairing)."""
+        if s.elm and (not (s.elm_port or "").startswith("/dev/rfcomm")
+                      or os.path.exists(s.elm_port)):
+            return True
+        if s.elm:
+            s.log("Bluetooth serial %s vanished - rebinding remembered dongle once..."%s.elm_port)
+            try: s.elm.close()
+            except Exception: pass
+            s.elm=None;s.elm_port=None
+        mac=remembered_mac()
+        if mac:
+            s.log("Reconnecting remembered dongle %s..."%mac)
+            if s._try_bt_candidate(mac,"remembered dongle",connect_now=True) and s.elm:
+                return True
+            s.log("Reconnect failed - Bluetooth Pair again (dongle flashing, ignition ON, phone Bluetooth OFF).")
+            return False
+        s.log("Connect first - AUTO-DETECT or Bluetooth Pair.")
+        return False
     def need(s):
-        if not s.elm: s.log("Connect first.");return False
-        return True
+        if s.elm or remembered_mac(): return True
+        s.log("Connect first - AUTO-DETECT or Bluetooth Pair.");return False
     def toggle_live(s,*_):
         if not s.need(): return
         s.live=not s.live
@@ -3787,14 +4226,17 @@ class App(Gtk.Window):
         found=set()
         for base in (0x00,0x20,0x40,0x60,0x80,0xA0):
             if base and (base not in found): continue
-            r=s.elm.cmd("01%02X"%base,2.0); found|=supported_from(r,base)
+            r=s.elm.cmd("01%02X"%base,10.0 if base==0 else 3.0); found|=supported_from(r,base)
         s.supported=found or None
         return found
     def _live(s):
+        if not s.ensure_session(): s.live=False;return
         try: s.discover_supported()
         except Exception: s.supported=None
+        if s.elm: s.elm.verbose=False  # TX/RX log would flood while polling
         poll=[pid for pid in sorted(PIDS) if not s.supported or pid in s.supported]
         if s.supported: s.log("Supported PIDs: %d reported, polling %d known live PIDs."%(len(s.supported),len(poll)))
+        empty_cycles=0
         while s.live and s.elm:
             rows=[];snapshot={}
             for pid in poll:
@@ -3806,6 +4248,12 @@ class App(Gtk.Window):
                 hist=s.history.setdefault(name,collections.deque(maxlen=180));hist.append(v)
                 mn,mx,av=stats(list(hist))
                 rows.append((name,"%.2f"%v,"%.2f"%mn,"%.2f"%mx,"%.2f"%av))
+            if snapshot: empty_cycles=0
+            else:
+                empty_cycles+=1
+                if empty_cycles==1:
+                    s.log("Live Data: ECU not replying to PIDs (%s). Ignition/engine ON?"
+                          %((s.elm.last_error if s.elm else None) or "no reply"))
             if s.recording and snapshot: s.write_record(snapshot)
             def upd(rows=rows):
                 s.store.clear()
@@ -3817,6 +4265,7 @@ class App(Gtk.Window):
                     s.graph_label.set_text("GRAPH: %s  now %.2f  min %.2f  max %.2f  avg %.2f  (%d samples)"%(
                         s.graph_pid,hist[-1],mn,mx,av,len(hist)))
             GLib.idle_add(upd);time.sleep(0.3)
+        if s.elm: s.elm.verbose=True
     def on_pid_row(s,sel):
         model,it=sel.get_selected()
         if it:
@@ -3870,24 +4319,28 @@ class App(Gtk.Window):
                 row={"time":time.strftime("%H:%M:%S")};row.update(snapshot);wr.writerow(row)
         except Exception as e: s.log("Record failed: %s"%e)
     def parse_dtcs(s,r):
-        hx=[int(x,16) for x in re.findall(r"[0-9A-F]{2}",r.upper())];codes=[]
-        for i in range(len(hx)-1):
-            a,b=hx[i],hx[i+1]
-            if a==0 and b==0: continue
-            if a in (0x43,0x47,0x4A): continue
-            letter="PCBU"[(a>>6)&3];code="%s%d%X%02X"%(letter,(a>>4)&3,a&0xF,b)
-            if code not in codes and not code.endswith("000"): codes.append(code)
-        return codes
+        return parse_dtcs_mode(r,3)[0]
     def codes(s):
         if not s.need(): return
-        for label,cmd in (("Stored","03"),("Pending","07"),("Permanent","0A")):
-            r=s.elm.cmd(cmd,3);cs=s.parse_dtcs(r)
-            s.log(label+": "+(", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs) if cs else "none / no reply"))
+        threading.Thread(target=s._codes,daemon=True).start()
+    def _codes(s):
+        if not s.ensure_session(): return
+        for label,mode in (("Stored",0x03),("Pending",0x07),("Permanent",0x0A)):
+            r=s.elm.cmd("%02X"%mode,8)
+            cs,replied,err=parse_dtcs_mode(r,mode)
+            if cs:
+                s.log(label+": "+", ".join("%s %s"%(c,DTC.get(c,"")) for c in cs))
+            elif replied:
+                s.log(label+": none - ECU replied, no codes")
+            else:
+                s.log(label+": no reply from ECU (%s) - ignition/engine ON?"
+                      %(err or "timeout"))
     def freeze(s):
         if not s.need(): return
         threading.Thread(target=s._freeze,daemon=True).start()
     def _freeze(s):
-        code=freeze_dtc(s.elm.cmd("020200",3))
+        if not s.ensure_session(): return
+        code=freeze_dtc(s.elm.cmd("020200",8))
         lines=["FREEZE FRAME (snapshot when the fault set):",
                "  Fault that set it: %s %s"%(code,DTC.get(code,"")) if code else "  No freeze-frame fault stored."]
         got=0
@@ -3902,6 +4355,7 @@ class App(Gtk.Window):
         if not s.need(): return
         threading.Thread(target=s._advanced,args=(kind,),daemon=True).start()
     def _advanced(s,kind):
+        if not s.ensure_session(): return
         try:
             if kind=="readiness":
                 lines=["READINESS MONITORS:"]
@@ -3950,31 +4404,48 @@ class App(Gtk.Window):
             s.log("Advanced %s failed: %s"%(kind,e))
     def vin(s):
         if not s.need(): return
-        s.log("VIN: "+s.elm.cmd("0902",4).strip())
-        s.log("Calibration: "+s.elm.cmd("0904",3).strip()+" ECU: "+s.elm.cmd("090A",3).strip())
+        threading.Thread(target=s._vin,daemon=True).start()
+    def _vin(s):
+        if not s.ensure_session(): return
+        r=s.elm.cmd("0902",8); v=parse_vin(r)
+        s.log("VIN: "+v if v else
+              "VIN: no valid reply from ECU (%s) - ignition/engine ON? Some cars do not report VIN over generic OBD2."
+              %(elm_error(r) or "timeout / not supported"))
+        cal=parse_mode09_text(s.elm.cmd("0904",5),0x04)
+        ecu=parse_mode09_text(s.elm.cmd("090A",5),0x0A)
+        s.log("Calibration: %s   ECU: %s"%(cal or "no valid reply",ecu or "no valid reply"))
     def clear(s,*_):
         if not s.need(): return
         d=Gtk.MessageDialog(parent=s,flags=0,type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.YES_NO,text="Clear fault codes? This turns the light off until faults return.")
-        if d.run()==Gtk.ResponseType.YES: s.log("Clear: "+s.elm.cmd("04",3).strip())
+        yes=d.run()==Gtk.ResponseType.YES
         d.destroy()
+        if yes: threading.Thread(target=s._clear,daemon=True).start()
+    def _clear(s):
+        if not s.ensure_session(): return
+        r=s.elm.cmd("04",8)
+        if 0x44 in hex_bytes(r):
+            s.log("Clear: ECU confirmed codes cleared (44).")
+        else:
+            s.log("Clear: no confirmation from ECU (%s) - ignition/engine ON?"
+                  %(elm_error(r) or "timeout"))
     def save(s):
         d=os.path.expanduser("~/OBD2 Reports");os.makedirs(d,exist_ok=True)
         fn=os.path.join(d,time.strftime("report-%Y%m%d-%H%M%S.txt"))
         buf=s.logv.get_buffer()
-        head=("Vehicle: %s %s %s\n"%(s.vehicle.get("year",""),s.vehicle.get("make",""),s.vehicle.get("model",""))) if s.vehicle else ""
+        head="Vehicle: %s\n"%vehicle_label(s.vehicle)
         adv="\n\n".join(s.advanced.values())
-        open(fn,"w").write(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else ""))
+        open(fn,"w").write(strip_ansi(head+buf.get_text(buf.get_start_iter(),buf.get_end_iter(),True)+(("\n\n"+adv+"\n") if adv else "")))
         s.log("Saved "+fn)
 
 if __name__=="__main__":
     App();Gtk.main()
-PAYLOAD_ANONYMOUS_OBD2_POWERHOUSE
-
-install_payload anonymous-dyno <<'PAYLOAD_ANONYMOUS_DYNO'
+OBD2_EOF_3
+check_payload "$TMP/p3" py
+cat > "$TMP/p4" <<'OBD2_EOF_4'
 #!/usr/bin/env python3
-# ANONYMOUS DYNO 1.4.7 - separate dyno app for ANONYMOUS OBD2 OS.
-# 1.4.7 ROOT CAUSE FOUND (keys dead through 1.4.2 + 1.4.5):
+# ANONYMOUS DYNO 1.4.8 - separate dyno app for ANONYMOUS OBD2 OS.
+# 1.4.8 ROOT CAUSE FOUND (keys dead through 1.4.2 + 1.4.5):
 # this class defined its own connect() method for the dongle,
 # which SHADOWED Gtk.Widget.connect - so every
 # self.connect("key-press-event", ...) in __init__ ran the
@@ -4193,12 +4664,28 @@ class Elm:
         return buf.decode("ascii", "ignore")
     def cmd(self, c, wait=2.0):
         with self.lock:
+            start = time.time()
             self._write((c + "\r").encode())
-            return self._read(wait)
+            r = self._read(wait)
+            while ">" not in r and "SEARCHING" in r.upper() \
+                    and time.time() - start < max(wait, 10.0):
+                more = self._read(2.0)
+                if not more:
+                    break
+                r += more
+            return r
     def init(self):
-        self.cmd("ATZ", 3)
-        for c in ("ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"):
+        # 1.4.8: same prompt-wait session as POWERHOUSE - flush, banner,
+        # echo/linefeeds off, spaces on, headers off, adaptive timing,
+        # auto protocol, then 0100 ECU probe (SEARCHING can take ~10s).
+        try:
+            self._read(0.3)
+        except Exception:
+            pass
+        self.cmd("ATZ", 4)
+        for c in ("ATE0", "ATL0", "ATS1", "ATH0", "ATAT1", "ATST96", "ATSP0"):
             self.cmd(c)
+        self.ecu_ok = parse_pid(self.cmd("0100", 10), 0x00) is not None
         return self.cmd("ATRV").strip()
     def close(self):
         try:
@@ -4226,7 +4713,7 @@ def main():
 
     class Dyno(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS DYNO 1.4.7")
+            super().__init__(title="ANONYMOUS DYNO 1.4.8")
             # Must accept + grab focus or arrows/Enter/Backspace
             # never arrive (same bug the desktop menu had).
             self.set_accept_focus(True)
@@ -4700,11 +5187,11 @@ def main():
 
 if __name__ == "__main__":
     main()
-PAYLOAD_ANONYMOUS_DYNO
-
-install_payload anonymous-track-times <<'PAYLOAD_ANONYMOUS_TRACK_TIMES'
+OBD2_EOF_4
+check_payload "$TMP/p4" py
+cat > "$TMP/p5" <<'OBD2_EOF_5'
 #!/usr/bin/env python3
-# ANONYMOUS TRACK TIMES 1.4.7 - separate lap timer app for ANONYMOUS OBD2 OS.
+# ANONYMOUS TRACK TIMES 1.4.8 - separate lap timer app for ANONYMOUS OBD2 OS.
 # Manual lap timing (passenger presses LAP), session save, best-lap history.
 # No OBD connection needed, so it runs alongside anything. Timing only.
 import os, sys, time, json, csv
@@ -4859,7 +5346,7 @@ def run_gui():
 
     class TrackApp(Gtk.Window):
         def __init__(self):
-            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.7")
+            super().__init__(title="ANONYMOUS TRACK TIMES 1.4.8")
             self.timer = LapTimer()
             self.track_idx = 0
             self.pb_flash = False
@@ -5080,11 +5567,11 @@ def run_gui():
 
 if __name__ == "__main__":
     run_gui()
-PAYLOAD_ANONYMOUS_TRACK_TIMES
-
-install_payload anonymous-update-portal <<'PAYLOAD_ANONYMOUS_UPDATE_PORTAL'
+OBD2_EOF_5
+check_payload "$TMP/p5" py
+cat > "$TMP/p6" <<'OBD2_EOF_6'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Update Portal 1.4.7 (jiggle fix: button
+# ANONYMOUS OBD2 Update Portal 1.4.8 (jiggle fix: button
 # border 6px in both states, was 3px/7px) - progress, proof, no fake "finished".
 # Old portal piped curl into bash and said "finished" even if the download
 # failed, never refreshed the installed version, and sat fullscreen forever.
@@ -5447,11 +5934,11 @@ if __name__ == "__main__":
     except Exception:
         pass
     Portal(); Gtk.main()
-PAYLOAD_ANONYMOUS_UPDATE_PORTAL
-
-install_payload anonymous-obd2-bluetooth <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH'
+OBD2_EOF_6
+check_payload "$TMP/p6" py
+cat > "$TMP/p7" <<'OBD2_EOF_7'
 #!/bin/sh
-# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.7
+# ANONYMOUS OBD2 Bluetooth wake/power-on helper 1.4.8
 # Installed as ~/.local/bin/anonymous-obd2-bluetooth and shared by
 # Bluetooth Check (--interactive) and the scanner POWERHOUSE
 # Bluetooth Pair / AUTO-DETECT path (no args, never prompts).
@@ -5669,14 +6156,14 @@ controller || note_fail "no-controller"
 log "STILL NOT POWERED (admin=$ADMIN_STATE fails=$FAILS)"
 echo "BT-RESULT: powered=0 admin=$ADMIN_STATE fails=${FAILS:-unknown}"
 exit 2
-PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH
-
-install_payload anonymous-obd2-bluetooth-check <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK'
+OBD2_EOF_7
+check_payload "$TMP/p7" sh
+cat > "$TMP/p8" <<'OBD2_EOF_8'
 #!/bin/sh
-# ANONYMOUS OBD2 1.4.7 Bluetooth check.
+# ANONYMOUS OBD2 1.4.8 Bluetooth check.
 # Josh 2026-12-29 photo: USB CSR dongle (0a12:0001) detected,
 # controller present, powered: 0, rfkill MISSING, bluetoothd
-# running. 1.4.7 actually powers the adapter on: installs rfkill
+# running. 1.4.8 actually powers the adapter on: installs rfkill
 # if missing, then runs the shared wake helper
 # (anonymous-obd2-bluetooth --interactive) which logs every step,
 # escalates to admin (sudo -n / pkexec password box) for
@@ -5876,11 +6363,11 @@ if [ "$MODE" = "--show" ]; then
 fi
 [ "$CONTROLLER" = "1" ] && [ "$POWERED" = "1" ] && exit 0
 exit 2
-PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK
-
-install_payload anonymous-obd2-bluetooth-check-ui <<'PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK_UI'
+OBD2_EOF_8
+check_payload "$TMP/p8" sh
+cat > "$TMP/p9" <<'OBD2_EOF_9'
 #!/usr/bin/env python3
-# ANONYMOUS OBD2 Bluetooth Check window 1.4.7
+# ANONYMOUS OBD2 Bluetooth Check window 1.4.8
 # Opens straight away (the old button ran silently), runs the
 # check in the background, shows one big plain verdict plus the
 # full report. Arrows/Tab move, Enter opens, Esc/Backspace close.
@@ -5900,7 +6387,7 @@ REPORT = os.path.join(HOME, "anonymous-obd2-bluetooth-report.txt")
 
 class CheckWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.7")
+        super().__init__(title="ANONYMOUS OBD2 Bluetooth Check 1.4.8")
         self.set_default_size(900, 620)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.running = False
@@ -6033,86 +6520,68 @@ class CheckWindow(Gtk.Window):
 if __name__ == "__main__":
     CheckWindow()
     Gtk.main()
-PAYLOAD_ANONYMOUS_OBD2_BLUETOOTH_CHECK_UI
-
-TERM_FOUND=""
-for t in roxterm lxterminal xfce4-terminal sakura terminator qterminal mate-terminal gnome-terminal konsole tilix alacritty kitty foot wezterm terminology pterm urxvt rxvt aterm Eterm mlterm tilda guake yakuake st xterm uxterm x-terminal-emulator sensible-terminal; do
-  if command -v "$t" >/dev/null 2>&1; then TERM_FOUND="$t"; break; fi
-done
-if [ -n "$TERM_FOUND" ]; then
-  echo "Terminal found: $TERM_FOUND"
-elif [ -n "${ANONYMOUS_OBD2_SKIP_APT:-}" ]; then
-  echo "WARN no terminal found, apt skipped by env"
-else
-  echo "No terminal found - installing lxterminal ..."
-  if sudo -n true 2>/dev/null; then
-    timeout 180 sudo -n apt-get install -y lxterminal >/dev/null 2>&1 || \
-      { timeout 180 sudo -n apt-get update >/dev/null 2>&1; timeout 180 sudo -n apt-get install -y lxterminal >/dev/null 2>&1; }
-  elif command -v pkexec >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
-    timeout 240 pkexec apt-get install -y lxterminal >/dev/null 2>&1 || true
-  fi
-  if command -v lxterminal >/dev/null 2>&1; then
-    echo "Terminal installed: lxterminal"
-  else
-    echo "WARN terminal install did not land - Terminal button will say so"
-  fi
+OBD2_EOF_9
+check_payload "$TMP/p9" py
+if [ "$FAIL" != 0 ]; then echo "Payload check FAILED - nothing installed."; exit 1; fi
+echo "All 10 payloads syntax+marker checked OK."
+install_payload "$TMP/p0" "anonymous-obd2-desktop"
+install_payload "$TMP/p1" "anonymous-obd2-scanner"
+install_payload "$TMP/p2" "evadn-obd2"
+install_payload "$TMP/p3" "anonymous-obd2-powerhouse"
+install_payload "$TMP/p4" "anonymous-dyno"
+install_payload "$TMP/p5" "anonymous-track-times"
+install_payload "$TMP/p6" "anonymous-update-portal"
+install_payload "$TMP/p7" "anonymous-obd2-bluetooth"
+install_payload "$TMP/p8" "anonymous-obd2-bluetooth-check"
+install_payload "$TMP/p9" "anonymous-obd2-bluetooth-check-ui"
+if [ "$FAIL" != 0 ]; then echo "Install FAILED - see above."; exit 1; fi
+# Terminal ensure (1.4.0): desktop Terminal button needs a real terminal.
+if ! command -v roxterm lxterminal xfce4-terminal sakura terminator qterminal mate-terminal gnome-terminal konsole tilix alacritty kitty foot wezterm terminology pterm urxvt rxvt aterm Eterm mlterm tilda guake yakuake st xterm uxterm x-terminal-emulator sensible-terminal >/dev/null 2>&1; then
+  echo "No terminal found - trying lxterminal install (best effort, no hang)..."
+  sudo -n apt-get install -y lxterminal >/dev/null 2>&1 \
+    || sudo -n sh -c 'apt-get update && apt-get install -y lxterminal' >/dev/null 2>&1 \
+    || echo "NOTE terminal install needs admin - Bluetooth Check / Update Portal can prompt."
 fi
-
-if [ "$FAIL" != "0" ]; then
-  echo "FAILED: $VERSION payload problem, markers NOT updated."
-  exit 1
-fi
-
-# Close old panel/menus ancestor-safe (never the portal running
-# this update, never our own ancestors).
+# Close old app copies ancestor-safe (never the portal, never our parents).
 python3 - <<'PYEOF'
 import os, signal
-anc = set()
-pid = os.getpid()
-while pid > 1:
-    anc.add(pid)
+me = os.getpid(); keep = {me}
+pid = me
+for _ in range(32):
     try:
-        with open("/proc/%d/stat" % pid) as fh:
-            pid = int(fh.read().rsplit(") ", 1)[1].split()[1])
+        stat = open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()
+        pid = int(stat[1])
     except Exception:
         break
-targets = ("anonymous-obd2-desktop", "anonymous-dyno",
-           "anonymous-track-times", "anonymous-obd2-scanner",
-           "anonymous-obd2-bluetooth-check-ui", "evadn-obd2",
-           "anonymous-obd2-powerhouse")
+    if pid <= 1: break
+    keep.add(pid)
+names = ("anonymous-obd2-desktop", "anonymous-obd2-scanner", "evadn-obd2",
+         "anonymous-obd2-powerhouse", "anonymous-dyno",
+         "anonymous-track-times", "anonymous-obd2-bluetooth-check-ui")
 for entry in os.listdir("/proc"):
-    if not entry.isdigit():
-        continue
-    p = int(entry)
-    if p in anc:
+    if not entry.isdigit() or int(entry) in keep:
         continue
     try:
-        with open("/proc/%d/cmdline" % p, "rb") as fh:
-            cmd = fh.read().decode("utf-8", "ignore")
+        cmd = open("/proc/%s/cmdline" % entry, "rb").read().decode("utf-8", "ignore")
     except Exception:
         continue
-    if "anonymous-update-portal" in cmd:
+    if "anonymous-update-portal" in cmd or "obd2-upgrade" in cmd:
         continue
-    if any(t in cmd for t in targets):
+    if any(n in cmd for n in names):
         try:
-            os.kill(p, signal.SIGTERM)
-            print("Closed old:", cmd.split("\0")[0])
+            os.kill(int(entry), signal.SIGTERM)
+            print("Closed old app pid", entry)
         except Exception:
             pass
 PYEOF
-sleep 1
-
-# Both version markers.
 printf '%s\n' "$VERSION" > "$CFG/version"
 printf '%s\n' "$VERSION" > "$CFG/version.txt"
-echo "Markers: $VERSION"
-
-# Relaunch panel + scanner (supervisor also keeps them alive).
-if [ -n "${DISPLAY:-}" ] && [ -z "${ANONYMOUS_OBD2_NO_RELAUNCH:-}" ]; then
+printf '%s\n' "$VERSION" | sudo -n tee /etc/evadn-release >/dev/null 2>&1 || true
+echo "Markers set: $VERSION"
+if [ -n "${DISPLAY:-}" ]; then
   nohup "$BIN/anonymous-obd2-desktop" >/dev/null 2>&1 &
-  ( sleep 1; nohup "$BIN/anonymous-obd2-scanner" >/dev/null 2>&1 & ) >/dev/null 2>&1 &
-  echo "Panel + scanner relaunched."
-else
-  echo "Relaunch skipped (no DISPLAY or env) - supervisor/boot will start them."
+  sleep 1
+  nohup "$BIN/anonymous-obd2-scanner" >/dev/null 2>&1 &
+  echo "Relaunched desktop panel + scanner."
 fi
-echo "DONE $VERSION"
+echo "ANONYMOUS OBD2 1.4.8 installed OK."
