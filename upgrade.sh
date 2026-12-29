@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.28"
+VERSION="1.1.29"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -67233,3 +67233,1710 @@ echo "  1.1.28: CREATE CLOTHES colour/print covers her torso - no pink skin over
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.27" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.28 =====
+
+# ===== 1.1.29: pink cheer skirt + more tops =====
+if ver_lt "$INSTALLED" "1.1.29"; then
+echo ""
+echo "[1.1.29] Virtual Sammy: pink cheer skirt + 8 new tops..."
+mkdir -p "$HOME/.cache" "$HOME/.config" "$HOME/.local/share/evadn-os/sammy"
+echo "$(date '+%F %T') 1.1.29 upgrade: pink skirt FC22B7 + new tops" >>"$HOME/.cache/evadn-sammy.log"
+touch "$HOME/.config/evadn-sammy-pet-off"
+pkill -f "evadn-sammy-supervisor" 2>/dev/null || true
+pkill -f "^python3 /usr/local/bin/evadn-sammy-pet" 2>/dev/null || true
+sleep 1
+sudo mkdir -p /usr/share/evadn-os/sammy
+for n in 1 2; do
+  curl -fsSL -o /tmp/sammy-frames129.b64.part$n "https://raw.githubusercontent.com/JOSHHUTTON13/anonymous-os/main/sammy-frames129.b64.part$n" || echo "  FRAMES PART $n DOWNLOAD FAILED"
+done
+cat /tmp/sammy-frames129.b64.part1 /tmp/sammy-frames129.b64.part2 | base64 -d > /tmp/sammy-frames129.tar.gz
+rm -f /tmp/sammy-frames129.b64.part1 /tmp/sammy-frames129.b64.part2
+sudo tar xzf /tmp/sammy-frames129.tar.gz -C /usr/share/evadn-os/sammy
+tar xzf /tmp/sammy-frames129.tar.gz -C "$HOME/.local/share/evadn-os/sammy"
+rm -f /tmp/sammy-frames129.tar.gz
+sudo tee /usr/local/bin/evadn-sammy-pet >/dev/null <<'PET129_EOF'
+#!/usr/bin/env python3
+# Virtual Sammy desktop pet (ANONYMOUS 1.1.20 full-frame fix): modes Normal / Cheerleader /
+# Beach (sundress, hat, sunglasses, beach ball) / Mechanic (overalls, cap,
+# spanner) / Racer (racing jacket, cap, chequered flag). Right-click her ->
+# Mode submenu, or Sammy Modes desktop icon. Mode persists in
+# ~/.config/evadn-sammy-mode. Click-and-hold drag moves her anywhere;
+# position persists in ~/.config/evadn-sammy-pos; walking resumes from there.
+# Plain click (no drag) = Talk to Sammy. No camera/mic access.
+import colorsys, fcntl, gi, json, math, os, random, shutil, subprocess, sys, time, traceback, urllib.parse
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+
+DIRS = ["/usr/share/evadn-os/sammy",
+        os.path.expanduser("~/.local/share/evadn-os/sammy")]
+LOG = os.path.expanduser("~/.cache/evadn-sammy.log")
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + " ".join(str(x) for x in a) + "\n")
+    except Exception:
+        pass
+FRAMES = []
+MODE_FILES = {"cheerleader": ["cheer0.png", "cheer1.png", "cheer2.png"],
+              "beach": ["beach0.png", "beach1.png"],
+              "mechanic": ["mechanic0.png", "mechanic1.png"],
+              "racer": ["racer0.png", "racer1.png"]}
+MODE_PATHS = {}
+def _find(name):
+    for d in DIRS:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return None
+# 1.1.15: merge across dirs; a missing frame must never kill the pet.
+FRAMES = [_find("frame%d.png" % i) for i in range(8)]
+for m, files in MODE_FILES.items():
+    MODE_PATHS[m] = [p for p in (_find(f) for f in files) if p]
+MODE_CFG = os.path.expanduser("~/.config/evadn-sammy-mode")
+CHEER_CFG = os.path.expanduser("~/.config/evadn-sammy-cheerleader")
+POS_CFG = os.path.expanduser("~/.config/evadn-sammy-pos")
+WARD_CFG = os.path.expanduser("~/.config/evadn-sammy-wardrobe.json")
+# 1.1.16: TRUE mix-and-match. Top and bottom are independent; every
+# top x bottom combo is a pre-composited full-body frame
+# (combo-<top>-<bottom>-<0|1>.png), so changing one never touches the
+# other and nothing can stack or be left behind.
+# 1.1.29: pink cheer skirt (#FC22B7) + more tops (Josh: yellow top
+# she has, more variety, boring). Normal tops only.
+TOP_KEYS = ["normal", "yellow-tee", "mustard-long", "striped-tee",
+            "floral-blouse", "denim-jacket", "cardigan",
+            "evadn-jersey", "flannel-shirt",
+            "cheer", "beach", "mechanic", "racer",
+            "hoodie", "singlet", "dress"]
+TOP_LABELS = {"normal": "Normal tee", "yellow-tee": "Yellow tee",
+              "mustard-long": "Mustard long-sleeve",
+              "striped-tee": "Striped tee",
+              "floral-blouse": "Floral blouse",
+              "denim-jacket": "Denim jacket", "cardigan": "Cardigan",
+              "evadn-jersey": "EVADN jersey",
+              "flannel-shirt": "Flannel shirt",
+              "cheer": "Cheer top",
+              "beach": "Beach shirt", "mechanic": "Mechanic shirt",
+              "racer": "Racer jacket", "hoodie": "Hoodie",
+              "singlet": "Singlet over tee", "dress": "Dress"}
+# 1.1.27: NO SHORTS in her look at all (Josh). Bottoms are jeans /
+# pants / leggings / skirts / overalls only; skirt is just a skirt.
+BOTTOM_KEYS = ["jeans", "pants", "leggings",
+               "skirt", "long-skirt", "overalls"]
+BOTTOM_LABELS = {"jeans": "Jeans", "pants": "Pants",
+                 "leggings": "Leggings",
+                 "skirt": "Pink cheer skirt",
+                 "long-skirt": "Long skirt",
+                 "overalls": "Overalls bottom"}
+# 1.1.17 accessory slots, drawn as clean vector shapes over the combo frame
+SHOE_KEYS = ["as-is", "sneakers", "boots", "sandals", "cheer-shoes"]
+SHOE_LABELS = {"as-is": "Shoes: as-is", "sneakers": "Sneakers",
+               "boots": "Boots", "sandals": "Sandals",
+               "cheer-shoes": "Cheer shoes"}
+SOCK_KEYS = ["none", "white", "striped"]
+SOCK_LABELS = {"none": "Socks: none", "white": "White socks",
+               "striped": "Striped socks"}
+HAT_KEYS = ["as-is", "bow", "cap", "sunhat"]
+HAT_LABELS = {"as-is": "Hat: as-is", "bow": "Big bow", "cap": "Cap",
+              "sunhat": "Sun hat"}
+PROP_KEYS = ["as-is", "pompoms", "spanner", "flag", "beachball"]
+PROP_LABELS = {"as-is": "Prop: as-is", "pompoms": "Pom-poms",
+               "spanner": "Spanner", "flag": "Chequered flag",
+               "beachball": "Beach ball"}
+ACCESSORY_COLOURS = [("Green", "#1db954"), ("Red", "#e03131"),
+                     ("Blue", "#1971c2"), ("Pink", "#e64980"),
+                     ("Purple", "#7048e8"), ("Orange", "#f76707"),
+                     ("Black", "#212529"), ("White", "#f8f9fa"),
+                     ("Yellow", "#fab005"), ("Teal", "#0ca678")]
+CUSTOM_CFG = os.path.expanduser("~/.config/evadn-sammy-custom.json")
+CUSTOM_IMG_DIR = os.path.expanduser("~/.config/evadn-sammy-custom-img")
+CUSTOM_SLOTS = ["top", "bottom", "shoes", "hat"]
+CUSTOM_BASES = {"top": ["tee", "long-sleeve", "singlet", "hoodie", "dress"],
+                "bottom": ["pants", "skirt", "leggings"],
+                "shoes": ["sneakers", "boots"],
+                "hat": ["cap", "bow", "sunhat"]}
+CUSTOM_PATTERNS = ["plain", "stripes", "stars", "hearts", "chequered", "camo"]
+# 1.1.19 clothes sizes: HORIZONTAL and VERTICAL sliders 50%-150% for
+# top and bottom, scaling the GARMENT LAYER ONLY. Her body, head, arms
+# and legs are drawn unscaled underneath, so she never gets fat.
+# 1.1.26: minimum coverage - sliders stop at 88% so a garment
+# always fully covers torso/hips over the skin-only base body.
+SIZE_MIN, SIZE_MAX = 88, 150
+def clamp_size(v):
+    try:
+        return max(SIZE_MIN, min(SIZE_MAX, int(round(float(v)))))
+    except Exception:
+        return 100
+def size_name(pct):
+    pct = clamp_size(pct)
+    for limit, name in ((60, "XS"), (80, "S"), (105, "M"), (125, "L"),
+                        (140, "XL")):
+        if pct < limit:
+            return name
+    return "XXL"
+def size_label(pct):
+    return "%d%% (%s)" % (clamp_size(pct), size_name(pct))
+def hv_label(h, v):
+    return "H " + str(clamp_size(h)) + "% / V " + str(clamp_size(v)) + "%"
+# Garment layer crop boxes in 360x528 frame coords (extracted by
+# diffing outfit combos; base-body.png is her unscaled body underlayer)
+# 1.1.26: opaque garment layers (garment-layers-v3), same crop
+# boxes as custom garments; base-body.png core is shaded SKIN
+# (1.1.27: was transparent, so dark wallpaper read as a black tee +
+# black shorts around custom clothes - Josh. Never again.)
+GARMENT_BOX = {**{"top-" + k: [80, 88, 282, 276] for k in TOP_KEYS},
+               **{"bottom-" + k: [95, 242, 272, 486] for k in BOTTOM_KEYS}}
+# 1.1.24: custom clothes are recoloured/patterned/printed versions of
+# the ACTUAL garment shape (full torso/hip layers extracted from combo
+# frames, custom-garment-*.png), composited over the base body. The
+# old garment is never drawn. No vector panels.
+CUSTOM_GARMENT_BOX = {"top": [80, 88, 282, 276], "bottom": [95, 242, 272, 486]}
+CUSTOM_BASE_KEY = {"top": {"tee": "normal", "long-sleeve": "mechanic",
+                           "singlet": "singlet", "hoodie": "hoodie",
+                           "dress": "normal"},
+                   "bottom": {"pants": "pants",
+                              "skirt": "skirt", "leggings": "leggings"}}
+def load_custom_items():
+    try:
+        items = json.load(open(CUSTOM_CFG))
+        if not isinstance(items, list):
+            return []
+        for it in items:  # 1.1.27: shorts removed from her look
+            if isinstance(it, dict) and it.get("base") == "shorts":
+                it["base"] = "pants"
+        return items
+    except Exception:
+        return []
+def save_custom_items(items):
+    os.makedirs(os.path.dirname(CUSTOM_CFG), exist_ok=True)
+    tmp = CUSTOM_CFG + ".tmp"
+    json.dump(items, open(tmp, "w"))
+    os.replace(tmp, CUSTOM_CFG)
+def hex_rgb(h):
+    h = str(h).lstrip("#")
+    try:
+        return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+    except Exception:
+        return (0.1, 0.72, 0.33)
+# Mode presets just set top+bottom together.
+PRESETS = {"normal": ("normal", "jeans"),
+           "cheerleader": ("cheer", "skirt"),
+           "beach": ("beach", "long-skirt"),
+           "mechanic": ("mechanic", "overalls"),
+           "racer": ("racer", "jeans")}
+# pre-1.1.27 saved shorts outfits/modes migrate to non-shorts
+LEGACY_MODES = {"normal-shorts": "normal", "beach-shorts": "beach",
+                "mechanic-shorts": "mechanic", "racer-shorts": "racer"}
+TOP_MODE = {"normal": "normal", "cheer": "cheerleader", "beach": "beach",
+            "mechanic": "mechanic", "racer": "racer", "hoodie": "normal",
+            "singlet": "normal", "dress": "beach",
+            "yellow-tee": "normal", "mustard-long": "normal",
+            "striped-tee": "normal", "floral-blouse": "normal",
+            "denim-jacket": "normal", "cardigan": "normal",
+            "evadn-jersey": "normal", "flannel-shirt": "normal"}
+def normalize_wardrobe(raw):
+    w = {"top": "normal", "bottom": "jeans", "shoes": "as-is",
+         "socks": "none", "hat": "as-is", "prop": "as-is",
+         "colour": "#1db954", "custom": {},
+         "top_h": 100, "top_v": 100, "bottom_h": 100, "bottom_v": 100}
+    if isinstance(raw, dict):
+        if raw.get("bottom") in ("denim-shorts", "black-shorts"):
+            raw = dict(raw); raw["bottom"] = "jeans"  # 1.1.27 no shorts
+        if raw.get("top") in TOP_KEYS and raw.get("bottom") in BOTTOM_KEYS:
+            w["top"], w["bottom"] = raw["top"], raw["bottom"]
+        elif raw.get("top") in PRESETS:  # migrate pre-1.1.16 outfit name
+            w["top"], w["bottom"] = PRESETS[raw["top"]]
+        elif raw.get("top") in LEGACY_MODES:
+            w["top"], w["bottom"] = PRESETS[LEGACY_MODES[raw["top"]]]
+        for key, opts in (("shoes", SHOE_KEYS), ("socks", SOCK_KEYS),
+                          ("hat", HAT_KEYS), ("prop", PROP_KEYS)):
+            if raw.get(key) in opts:
+                w[key] = raw[key]
+        c = str(raw.get("colour", ""))
+        if len(c) == 7 and c[0] == "#":
+            try:
+                int(c[1:], 16); w["colour"] = c.lower()
+            except ValueError:
+                pass
+        if isinstance(raw.get("custom"), dict):
+            w["custom"] = {k: v for k, v in raw["custom"].items()
+                           if k in CUSTOM_SLOTS and isinstance(v, str)}
+        # migrate 1.1.18 single size -> H and V
+        for slot in ("top", "bottom"):
+            old = clamp_size(raw.get(slot + "_size", 100))
+            w[slot + "_h"] = clamp_size(raw.get(slot + "_h", old))
+            w[slot + "_v"] = clamp_size(raw.get(slot + "_v", old))
+    return w
+def read_wardrobe():
+    try:
+        return normalize_wardrobe(json.load(open(WARD_CFG)))
+    except Exception:
+        return normalize_wardrobe(None)
+def write_wardrobe(w):
+    w = normalize_wardrobe(w)
+    os.makedirs(os.path.dirname(WARD_CFG), exist_ok=True)
+    tmp = WARD_CFG + ".tmp"
+    json.dump(w, open(tmp, "w"))
+    os.replace(tmp, WARD_CFG)
+    return w
+H, W = 360, 330  # 1.1.20 big pet; window H+40 fits full frame
+WALK, WAVE, SIT, IDLE = [0, 1, 2, 3], [4, 5], 6, 7
+MODES = ["normal", "cheerleader", "beach", "mechanic", "racer"]
+LABELS = {"normal": "Normal", "cheerleader": "Cheerleader", "beach": "Beach",
+          "mechanic": "Mechanic", "racer": "Racer"}
+LINES = {
+ "normal": ["Hey Babe!", "Click me to chat", "Need a hand?", "ANONYMOUS mint as"],
+ "cheerleader": ["You got this Babe!", "Go go go!", "ANONYMOUS! ANONYMOUS!",
+                 "Mint as, Babe!", "Woohoo!", "Best mechanic ever!", "Gimme an A!"],
+ "beach": ["Beach day, Babe!", "Sunscreen on!", "Catch the ball!",
+           "Mint weather!", "Sandcastle time"],
+ "mechanic": ["Spanners out, Babe", "That bolt's coming off", "VY mint as",
+              "Torque it up!", "Garage time"],
+ "racer": ["Green flag, Babe!", "Send it!", "EVADN for the win",
+           "Chequered flag!", "Full send!"]}
+
+MOVES = [("cartwheel", "Cartwheel"), ("starjumps", "Star jumps"),
+         ("spin", "Spin"), ("jump", "Jump"), ("wave", "Wave"),
+         ("dance", "Dance"), ("bow", "Bow"), ("pomshake", "Pom-pom shake")]
+MOVE_TICKS = {"cartwheel": 36, "starjumps": 135, "spin": 90, "jump": 68,
+              "wave": 120, "dance": 180, "bow": 105, "pomshake": 120}
+MOVE_LINES = {"cartwheel": "Cartwheel, Babe!", "starjumps": "Star jumps!",
+              "spin": "Spinning!", "jump": "Boing!", "wave": "Hey Babe!",
+              "dance": "Dance time!", "bow": "Thank you, Babe",
+              "pomshake": "Shake shake shake!"}
+
+def read_mode():
+    try:
+        m = open(MODE_CFG).read().strip().lower()
+        if m in LEGACY_MODES:
+            m = LEGACY_MODES[m]
+        if m in MODES:
+            return m
+    except OSError:
+        pass
+    if os.path.exists(CHEER_CFG):
+        return "cheerleader"
+    return "normal"
+
+def write_mode(m):
+    os.makedirs(os.path.dirname(MODE_CFG), exist_ok=True)
+    open(MODE_CFG, "w").write(m + "\n")
+    try:
+        if m == "cheerleader":
+            open(CHEER_CFG, "w").write("on\n")
+        elif os.path.exists(CHEER_CFG):
+            os.remove(CHEER_CFG)
+    except OSError:
+        pass
+
+class Pet(Gtk.Window):
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        self.set_decorated(False); self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual: self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self.on_draw)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK |
+                        Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.BUTTON1_MOTION_MASK |
+                        Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("button-press-event", self.on_press)
+        self.connect("button-release-event", self.on_release)
+        self.connect("motion-notify-event", self.on_motion)
+        # Drop an image file on her: instant clothing print (top slot)
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [],
+                           Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect("drag-data-received", self.on_drop)
+        def load(f):
+            if not f:
+                return None
+            try:
+                p = GdkPixbuf.Pixbuf.new_from_file(f)
+                s = min(2 * H / p.get_height(), 2 * W / p.get_width())
+                return p.scale_simple(max(1, int(p.get_width() * s)),
+                                      max(1, int(p.get_height() * s)),
+                                      GdkPixbuf.InterpType.BILINEAR)
+            except Exception as e:
+                log("frame load failed", f, e)
+                return None
+        self.mode_pix = {}
+        for m, paths in MODE_PATHS.items():
+            got = [p for p in (load(f) for f in paths) if p]
+            if got:
+                self.mode_pix[m] = got
+        self.combo_pix = {}
+        for top in TOP_KEYS:
+            for bottom in BOTTOM_KEYS:
+                got = [q for q in (load(_find("combo-%s-%s-%d.png" % (top, bottom, i)))
+                                   for i in (0, 1)) if q]
+                if got:
+                    self.combo_pix[(top, bottom)] = got
+        # 1.1.19 garment-only layers + unscaled body underlayer (raw
+        # 360x528 coords; drawn scaled to the 300x440 canvas)
+        def load_raw(f):
+            if not f:
+                return None
+            try:
+                return GdkPixbuf.Pixbuf.new_from_file(f)
+            except Exception as e:
+                log("garment load failed", f, e)
+                return None
+        self.base_body_pix = load_raw(_find("base-body.png"))
+        self.garment_pix = {}
+        for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS)):
+            for key in keys:
+                q = load_raw(_find("garment-%s-%s.png" % (slot, key)))
+                if q:
+                    self.garment_pix[(slot, key)] = q
+        self.custom_garment_pix = {}
+        for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS)):
+            for key in keys:
+                q = load_raw(_find("custom-garment-%s-%s.png" % (slot, key)))
+                if q:
+                    self.custom_garment_pix[(slot, key)] = q
+        self._recolour_cache = {}
+        self._skin_overlay_pix = None
+        self.cartwheel_pix = [q for q in (load(_find("cartwheel%d.png" % i))
+                                          for i in range(6)) if q]
+        # 1.1.19: side-profile walk cycle per outfit top (facing left)
+        self.walk_pix = {}
+        for top in TOP_KEYS:
+            got = [q for q in (load(_find("walk-%s-%d.png" % (top, i)))
+                               for i in range(4)) if q]
+            if len(got) == 4:
+                self.walk_pix[top] = got
+        raw = [load(f) for f in FRAMES]
+        fallback = next((p for p in raw if p), None)
+        if fallback is None and self.mode_pix:
+            fallback = next(iter(self.mode_pix.values()))[0]
+        self.pix = [p or fallback for p in raw]
+        if fallback is None:
+            log("WARNING: no Sammy frames found in", DIRS, "- placeholder mode")
+        self.set_size_request(W, H + 40)
+        disp = Gdk.Display.get_default()
+        mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        geo = mon.get_geometry()
+        self.sw, self.sh = geo.width, geo.height
+        self.x = random.randint(80, max(120, self.sw - 300))
+        self.y = self.sh - H - 88
+        try:
+            px, py = open(POS_CFG).read().split()
+            self.x = min(max(0, int(px)), max(0, self.sw - W))
+            self.y = min(max(0, int(py)), max(0, self.sh - H - 40))
+        except Exception:
+            pass
+        self.dir = 1; self.t = 0
+        self.msg = ""; self.msg_until = 0; self.confetti = []
+        self._mode_file_seen = read_mode()
+        ward0 = read_wardrobe()
+        # wardrobe file wins; a fresh install (default) follows mode preset
+        if ward0 == {"top": "normal", "bottom": "jeans"} and \
+                self._mode_file_seen in PRESETS:
+            ward0 = {"top": PRESETS[self._mode_file_seen][0],
+                     "bottom": PRESETS[self._mode_file_seen][1]}
+        self.top, self.bottom = ward0["top"], ward0["bottom"]
+        self.shoes, self.socks = ward0["shoes"], ward0["socks"]
+        self.hat, self.prop = ward0["hat"], ward0["prop"]
+        self.colour = ward0["colour"]
+        self.top_h, self.top_v = ward0["top_h"], ward0["top_v"]
+        self.bottom_h, self.bottom_v = ward0["bottom_h"], ward0["bottom_v"]
+        self.custom_applied = dict(ward0["custom"])
+        self.custom_items = load_custom_items()
+        self._custom_img_cache = {}
+        self.mode = TOP_MODE[self.top]
+        self.state = "cheer" if self.mode == "cheerleader" else "walk"
+        self.state_until = random.randint(360, 780)
+        self.dragging = False; self.press = None; self.drag_off = (0, 0)
+        self.move_name = None; self.move_start = 0; self.move_queue = []
+        self.ward = write_wardrobe(self.wardrobe_state())
+        if self.mode != "normal":
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        self.move(self.x, self.y)
+        GLib.timeout_add(33, self.tick)  # ~30fps
+
+    def say(self, msg):
+        self.msg = msg; self.msg_until = self.t + 150
+
+    def burst(self):
+        cols = [(0.1, 0.85, 0.35), (1, 1, 1), (1, 0.85, 0.1),
+                (0.2, 0.7, 1), (1, 0.4, 0.7)]
+        for _ in range(70):
+            self.confetti.append([W / 2 + random.uniform(-30, 30), 70.0,
+                random.uniform(-2.1, 2.1), random.uniform(-3.7, -1.0),
+                random.choice(cols), random.uniform(2.5, 5),
+                self.t + random.randint(68, 128)])
+
+    def set_state(self, state, ticks=None):
+        self.state = state
+        self.state_until = self.t + (int(ticks * 1.5) if ticks else random.randint(240, 510))
+        if state in ("wave", "cheer"):
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        elif state == "sit":
+            self.say(random.choice(["Taking five", "Comfy here", "Click me to chat"]))
+
+    def wardrobe_state(self):
+        return {"top": self.top, "bottom": self.bottom, "shoes": self.shoes,
+                "socks": self.socks, "hat": self.hat, "prop": self.prop,
+                "colour": self.colour, "custom": dict(self.custom_applied),
+                "top_h": self.top_h, "top_v": self.top_v,
+                "bottom_h": self.bottom_h, "bottom_v": self.bottom_v}
+
+    def slot_sizes(self, slot):
+        """(horizontal %, vertical %) garment scale for a slot."""
+        if slot == "top":
+            return self.top_h, self.top_v
+        return self.bottom_h, self.bottom_v
+
+    def set_size(self, slot, axis, pct, announce=False):
+        """H/V garment slider; live redraw, persists, and an applied
+        custom garment in that slot keeps the sizes saved on it."""
+        if slot not in ("top", "bottom") or axis not in ("h", "v"):
+            return
+        setattr(self, "%s_%s" % (slot, axis), clamp_size(pct))
+        name = self.custom_applied.get(slot)
+        if name:
+            for item in self.custom_items:
+                if item.get("name") == name and item.get("slot") == slot:
+                    item["size_" + axis] = clamp_size(pct)
+            save_custom_items(self.custom_items)
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        if announce:
+            self.say("%s clothes %s, Babe!" % (
+                slot.title(), hv_label(*self.slot_sizes(slot))))
+
+    def set_mode(self, m):
+        if m not in PRESETS:
+            return
+        self.top, self.bottom = PRESETS[m]
+        # 1.1.21: a mode preset replaces custom top/bottom outright
+        self.custom_applied.pop("top", None)
+        self.custom_applied.pop("bottom", None)
+        self.mode = TOP_MODE[self.top]
+        write_mode(m); self._mode_file_seen = m
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        self.set_state("cheer" if m == "cheerleader" else "wave", 300)
+        self.say("%s mode, Babe!" % LABELS[m])
+        if m == "cheerleader": self.burst()
+
+    def do_move(self, name):
+        self.move_queue = []
+        self.start_move(name)
+
+    def do_all_moves(self):
+        self.move_queue = [m for m, _ in MOVES]
+        self.say("DO ALL MOVES, Babe!")
+        self.start_move(self.move_queue.pop(0))
+
+    def start_move(self, name):
+        self.move_name = name; self.move_start = self.t
+        self.state = "wave"; self.state_until = self.t + MOVE_TICKS[name] + 45
+        self.say(MOVE_LINES[name])
+        if name in ("pomshake", "dance") or self.mode == "cheerleader":
+            self.burst()
+
+    def move_transform(self):
+        """Return (bob, tilt, scale_x, scale_y) for current move."""
+        if not self.move_name:
+            return None
+        p = (self.t - self.move_start) / MOVE_TICKS[self.move_name]
+        if p >= 1:
+            return None
+        m = self.move_name
+        if m == "cartwheel":
+            return 0, 0, 1, 1  # sequential pose frames, no flat spin
+        if m == "starjumps":
+            return int(abs(math.sin(p * math.pi * 4)) * 34), math.sin(p * math.pi * 8) * 0.12, 1 + abs(math.sin(p * math.pi * 4)) * 0.15, 1
+        if m == "spin":
+            return int(abs(math.sin(p * math.pi * 2)) * 10), 0, math.cos(p * 4 * math.pi), 1
+        if m == "jump":
+            return int(math.sin(p * math.pi) * 70), math.sin(p * math.pi) * 0.08, 1, 1 + math.sin(p * math.pi) * 0.05
+        if m == "wave":
+            return int(abs(math.sin(p * math.pi * 3)) * 6), math.sin(p * math.pi * 6) * 0.14, 1, 1
+        if m == "dance":
+            return int(abs(math.sin(p * math.pi * 6)) * 22), math.sin(p * math.pi * 6) * 0.18, 1, 1
+        if m == "bow":
+            d = math.sin(p * math.pi)
+            return -int(d * 6), d * 0.35, 1, 1 - d * 0.18
+        if m == "pomshake":
+            return int(abs(math.sin(p * math.pi * 10)) * 16), math.sin(p * math.pi * 20) * 0.16, 1, 1
+        return None
+
+    def frame_pix(self):
+        if self.move_name == "cartwheel" and self.cartwheel_pix:
+            p = (self.t - self.move_start) / MOVE_TICKS["cartwheel"]
+            idx = min(len(self.cartwheel_pix) - 1,
+                      int(p * len(self.cartwheel_pix)))
+            return self.cartwheel_pix[idx]
+        if self.state == "walk" and self.top in self.walk_pix:
+            # 4-phase profile cycle, 5 ticks/phase at 30fps = 0.67s/stride
+            return self.walk_pix[self.top][(self.t // 5) % 4]
+        combo = self.combo_pix.get((self.top, self.bottom))
+        if combo:
+            return combo[0]
+        if self.mode in self.mode_pix:
+            frames = self.mode_pix[self.mode]
+            if self.state == "sit":
+                return frames[0]
+            return frames[(self.t // 11) % len(frames)]
+        if self.state == "walk":
+            return self.pix[WALK[(self.t // 6) % 4]]
+        if self.state == "wave":
+            return self.pix[WAVE[(self.t // 5) % 2]]
+        if self.state == "sit":
+            return self.pix[SIT]
+        return self.pix[IDLE]
+
+    def preview_frame(self):
+        combo = self.combo_pix.get((self.top, self.bottom))
+        return combo[0] if combo else self.frame_pix()
+
+    def set_ward(self, key, value):
+        # Every slot is independent: changing one keeps all the others.
+        slots = {"top": (TOP_KEYS, TOP_LABELS), "bottom": (BOTTOM_KEYS, BOTTOM_LABELS),
+                 "shoes": (SHOE_KEYS, SHOE_LABELS), "socks": (SOCK_KEYS, SOCK_LABELS),
+                 "hat": (HAT_KEYS, HAT_LABELS), "prop": (PROP_KEYS, PROP_LABELS)}
+        if key == "colour":
+            self.colour = value; label = "Accessory colour"
+        elif key in slots and value in slots[key][0]:
+            setattr(self, key, value)
+            label = slots[key][1][value]
+            if key in CUSTOM_SLOTS:
+                self.custom_applied.pop(key, None)
+        else:
+            return
+        self.mode = TOP_MODE[self.top]
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        self.say("%s, Babe!" % label)
+        self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+        if self.mode == "cheerleader": self.burst()
+
+    def apply_custom(self, item):
+        self.custom_applied[item["slot"]] = item["name"]
+        if item["slot"] in ("top", "bottom"):
+            old = clamp_size(item.get("size", 100))
+            setattr(self, item["slot"] + "_h",
+                    clamp_size(item.get("size_h", old)))
+            setattr(self, item["slot"] + "_v",
+                    clamp_size(item.get("size_v", old)))
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        self.say("%s on, Babe!" % item["name"])
+        self.set_state("wave", 90)
+
+    def delete_custom(self, item):
+        self.custom_items = [i for i in self.custom_items
+                             if i.get("name") != item["name"]]
+        save_custom_items(self.custom_items)
+        for slot, name in list(self.custom_applied.items()):
+            if name == item["name"]:
+                del self.custom_applied[slot]
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        self.say("Deleted %s" % item["name"])
+
+    def reset_outfit(self):
+        preset = [m for m, tb in PRESETS.items() if tb[0] == self.top][0]
+        self.set_mode(preset)
+
+    def on_draw(self, w, cr):
+        cr.set_source_rgba(0, 0, 0, 0); cr.set_operator(1); cr.paint()
+        cr.set_operator(2)
+        p = self.frame_pix()
+        if self.mode == "cheerleader" and self.state == "cheer":
+            bob = int(abs(math.sin(self.t / 3.3)) * 14)
+            tilt = math.sin(self.t / 5.2) * 0.05
+        elif self.top == "racer":
+            bob = int(abs(math.sin(self.t / 2.7)) * 8); tilt = math.sin(self.t / 4.5) * 0.04
+        elif self.top == "beach":
+            bob = int(abs(math.sin(self.t / 4.8)) * 6); tilt = math.sin(self.t / 7.5) * 0.03
+        elif self.top == "mechanic":
+            bob = int(abs(math.sin(self.t / 4.2)) * 4); tilt = math.sin(self.t / 9.0) * 0.02
+        elif self.state == "walk":
+            # bob peaks on passing poses (phases 1 and 3), slight lean
+            bob = abs(math.sin(self.t * math.pi / 10.0)) * 3.0
+            tilt = -0.02 * self.dir
+        else:
+            # idle breathing + gentle sway
+            bob = math.sin(self.t / 14.0) * 1.6
+            tilt = math.sin(self.t / 11.0) * 0.012
+        mt = self.move_transform()
+        sx = sy = 1
+        if mt:
+            bob, tilt, sx, sy = mt
+        if p is None:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(20, 60, W - 40, 90); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(20)
+            cr.move_to(38, 100); cr.show_text("Virtual Sammy")
+            cr.set_font_size(13); cr.move_to(38, 126)
+            cr.show_text("frames missing - run Update")
+            self._draw_bubble(cr)
+            return False
+        # soft shadow under her feet (shrinks/fades as she rises)
+        lift = max(0.0, bob)
+        for i, (rw, al) in enumerate(((58, 0.10), (46, 0.14), (34, 0.18))):
+            cr.save(); cr.translate(W / 2, 40 + H - 4)
+            cr.scale(1, 0.16)
+            cr.set_source_rgba(0, 0, 0, al * max(0.35, 1 - lift / 90.0))
+            cr.arc(0, 0, rw * max(0.55, 1 - lift / 160.0), 0, 2 * math.pi)
+            cr.fill(); cr.restore()
+        breathe = 1 + 0.008 * math.sin(self.t / 14.0) \
+            if self.state in ("idle", "sit", "wave") and not mt else 1
+        cr.save(); cr.translate(W / 2, 40 + H - bob); cr.rotate(tilt)
+        cr.scale(sx if abs(sx) > 0.08 else 0.08, sy * breathe)
+        if self.state == "walk" and self.dir > 0:
+            cr.scale(-1, 1)  # walk frames face left; flip for rightward
+        # draw in 300x440 combo-canvas coords (frame scaled to height H)
+        k = H / 440.0  # 1.1.20: was pixbuf height (2x supersample) = top half clipped
+        cr.scale(k, k); cr.translate(-150, -440)
+        if self.move_name == "cartwheel" and self.cartwheel_pix:
+            sc = 440.0 / p.get_height()
+            cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+            cr.scale(sc, sc)
+            Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+            cr.restore()
+        else:
+            custom = applied_custom(self); layered = False
+            # other slot resized by H/V sliders needs the garment-layer
+            # route; otherwise custom clothes erase+replace their slot
+            # over the perfect combo frame (other slot untouched).
+            other_resized = \
+                ("top" in custom and (self.bottom_h, self.bottom_v) != (100, 100)) or \
+                ("bottom" in custom and (self.top_h, self.top_v) != (100, 100)) or \
+                ("top" not in custom and "bottom" not in custom and
+                 (self.top_h, self.top_v, self.bottom_h,
+                  self.bottom_v) != (100, 100, 100, 100))
+            if False:
+                pass
+            elif self.state != "walk" and self.base_body_pix and \
+                    (custom or (self.top_h, self.top_v, self.bottom_h,
+                     self.bottom_v) != (100, 100, 100, 100)) and \
+                    ("top", self.top) in self.garment_pix and \
+                    ("bottom", self.bottom) in self.garment_pix:
+                # layered: replaced garment never drawn at all
+                draw_layered_outfit(cr, self, custom,
+                                    self.top_h, self.top_v,
+                                    self.bottom_h, self.bottom_v)
+                layered = True
+            else:
+                # walk/cartwheel/fallback: frame unscaled, never fattened
+                sc = 440.0 / p.get_height()
+                cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+                cr.scale(sc, sc)
+                Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+                cr.restore()
+            if self.state != "walk" and not layered:
+                # accessories only here; layered route already drew them
+                # (and custom clothes must never stack over the combo)
+                draw_wardrobe_layers(cr, self)
+                # blink: brief eyelid lines every ~4s in front-facing states
+                if self.state in ("idle", "sit", "wave") and \
+                        (self.t % 127) in (0, 1, 2, 3):
+                    cr.set_source_rgba(0.98, 0.80, 0.68, 0.95)
+                    for ex in (139, 159):
+                        cr.save(); cr.translate(ex, 47); cr.scale(1, 0.38)
+                        cr.arc(0, 0, 6, 0, 2 * math.pi); cr.fill(); cr.restore()
+                    cr.set_source_rgba(0.25, 0.18, 0.12, 0.9)
+                    cr.set_line_width(1.6)
+                    for ex in (139, 159):
+                        cr.move_to(ex - 5, 47); cr.line_to(ex + 5, 47); cr.stroke()
+        cr.restore()
+        for c in self.confetti:
+            cr.set_source_rgb(*c[4]); cr.rectangle(c[0], c[1], c[5], c[5] * 0.6); cr.fill()
+        self._draw_bubble(cr)
+        return False
+
+    def _draw_bubble(self, cr):
+        if self.msg and self.t < self.msg_until:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(4, 4, W - 8, 30); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(14)
+            tw = cr.text_extents(self.msg).width
+            if tw > W - 16:
+                cr.set_font_size(14 * (W - 16) / tw)
+                tw = cr.text_extents(self.msg).width
+            cr.move_to(max(8, (W - tw) / 2), 24); cr.show_text(self.msg)
+
+    def tick(self):
+        try:
+            return self._tick()
+        except Exception:
+            log("tick error:\n" + traceback.format_exc())
+            return True
+
+    def _tick(self):
+        self.t += 1
+        now = read_mode()
+        if now != self._mode_file_seen:
+            self._mode_file_seen = now
+            if now in PRESETS:
+                self.top, self.bottom = PRESETS[now]
+                self.mode = TOP_MODE[self.top]
+                self.ward = write_wardrobe(self.wardrobe_state())
+                self.queue_draw()
+                self.set_state("cheer" if now == "cheerleader" else "wave", 300)
+        if self.move_name == "cartwheel" and not self.dragging:
+            # travel sideways through the cartwheel, land further along
+            if self.x > self.sw - W - 90: self.dir = -1
+            if self.x < 90: self.dir = 1
+            self.x = min(max(0, self.x + self.dir * 2.7), max(0, self.sw - W))
+            self.move(self.x, self.y)
+        if self.move_name and self.t - self.move_start >= MOVE_TICKS[self.move_name]:
+            self.move_name = None
+            if self.move_queue:
+                self.start_move(self.move_queue.pop(0))
+            else:
+                self.set_state("wave", 90)
+        if not self.dragging and not self.move_name:
+            if self.t >= self.state_until:
+                if self.mode == "cheerleader":
+                    nxt = random.choice(["cheer", "cheer", "walk", "wave", "sit"])
+                else:
+                    nxt = {"walk": random.choice(["wave", "sit", "idle", "walk"]),
+                           "wave": "walk", "sit": "walk", "idle": "walk",
+                           "cheer": "walk"}[self.state]
+                if nxt == "walk" and random.random() < 0.5:
+                    self.dir *= -1
+                self.set_state(nxt)
+            if self.state == "walk":
+                self.x += self.dir * 2.0
+                if self.x > self.sw - W - 8: self.dir = -1
+                if self.x < 8: self.dir = 1
+                self.move(self.x, self.y)
+        alive = []
+        for c in self.confetti:
+            c[0] += c[2]; c[1] += c[3]; c[3] += 0.10
+            if self.t < c[6] and c[1] < H + 40:
+                alive.append(c)
+        self.confetti = alive
+        if self.t % 300 == 0:
+            self.set_keep_above(True); self.present()
+        self.queue_draw(); return True
+
+    def on_drop(self, w, ctx, x, y, data, info, time_):
+        try:
+            uris = data.get_uris() or []
+            for uri in uris:
+                path = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+                if path and os.path.isfile(path):
+                    item = make_image_item(self, path, "top")
+                    if item:
+                        self.apply_custom(item)
+                        self.say("New print on, Babe!")
+                    break
+        except Exception:
+            log("drop failed:\n" + traceback.format_exc())
+        Gtk.drag_finish(ctx, True, False, time_)
+        return True
+
+    def talk(self):
+        subprocess.Popen(["evadn-browser", "https://muse.ai"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def save_pos(self):
+        os.makedirs(os.path.dirname(POS_CFG), exist_ok=True)
+        open(POS_CFG, "w").write("%d %d\n" % (self.x, self.y))
+
+    def on_press(self, w, ev):
+        if ev.button == 1:
+            self.press = (ev.x_root, ev.y_root)
+            self.drag_off = (ev.x_root - self.x, ev.y_root - self.y)
+            self.dragging = False
+        elif ev.button == 3:
+            self.show_menu(ev)
+        return True
+
+    def on_motion(self, w, ev):
+        if self.press is None or not (ev.state & Gdk.ModifierType.BUTTON1_MASK):
+            return False
+        if not self.dragging:
+            if abs(ev.x_root - self.press[0]) + abs(ev.y_root - self.press[1]) < 7:
+                return True
+            self.dragging = True
+            self.say("Wheee! Put me anywhere")
+        self.x = int(min(max(0, ev.x_root - self.drag_off[0]), max(0, self.sw - W)))
+        self.y = int(min(max(0, ev.y_root - self.drag_off[1]), max(0, self.sh - H - 40)))
+        self.move(self.x, self.y)
+        return True
+
+    def on_release(self, w, ev):
+        if ev.button != 1:
+            return True
+        was_drag = self.dragging
+        self.press = None; self.dragging = False
+        if was_drag:
+            self.save_pos()
+            self.set_state("wave", 120); self.say("Mint spot, Babe")
+        else:
+            self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+            self.talk()
+        return True
+
+    def turn_off(self):
+        try:
+            os.makedirs(os.path.expanduser("~/.config"), exist_ok=True)
+            open(os.path.expanduser("~/.config/evadn-sammy-pet-off"), "w").write("off\n")
+        except OSError:
+            pass
+        log("pet turned off from menu")
+        Gtk.main_quit()
+
+    def show_menu(self, ev):
+        menu = Gtk.Menu()
+        def add(label, fn, parent=menu):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", fn); parent.append(item); return item
+        add("Talk to Sammy", lambda *_: self.talk())
+        mode_item = Gtk.MenuItem(label="Mode: %s + %s" % (
+            TOP_LABELS[self.top], BOTTOM_LABELS[self.bottom]))
+        submenu = Gtk.Menu()
+        for m in MODES:
+            label = ("✓ " if m == self.mode else "   ") + LABELS[m]
+            add(label, (lambda mm: lambda *_: self.set_mode(mm))(m), submenu)
+        mode_item.set_submenu(submenu); menu.append(mode_item)
+        moves_item = Gtk.MenuItem(label="Moves")
+        moves_menu = Gtk.Menu()
+        for name, label in MOVES:
+            add(label, (lambda nn: lambda *_: self.do_move(nn))(name), moves_menu)
+        add("DO ALL MOVES", lambda *_: self.do_all_moves(), moves_menu)
+        moves_item.set_submenu(moves_menu); menu.append(moves_item)
+        ward_item = Gtk.MenuItem(label="Wardrobe (mix + match)")
+        ward_menu = Gtk.Menu()
+        def slot_menu(title, key, keys, labels, current):
+            item = Gtk.MenuItem(label="%s: %s" % (title, labels[current]))
+            sub = Gtk.Menu()
+            for v in keys:
+                lab = ("\u2713 " if v == current else "   ") + labels[v]
+                add(lab, (lambda kk, vv: lambda *_: self.set_ward(kk, vv))(key, v), sub)
+            item.set_submenu(sub); ward_menu.append(item)
+        slot_menu("Top", "top", TOP_KEYS, TOP_LABELS, self.top)
+        slot_menu("Bottom", "bottom", BOTTOM_KEYS, BOTTOM_LABELS, self.bottom)
+        slot_menu("Shoes", "shoes", SHOE_KEYS, SHOE_LABELS, self.shoes)
+        slot_menu("Socks", "socks", SOCK_KEYS, SOCK_LABELS, self.socks)
+        slot_menu("Hat/Bow", "hat", HAT_KEYS, HAT_LABELS, self.hat)
+        slot_menu("Prop", "prop", PROP_KEYS, PROP_LABELS, self.prop)
+        add("Clothes sizes H/V (sliders): top %s / bottom %s" % (
+            hv_label(self.top_h, self.top_v),
+            hv_label(self.bottom_h, self.bottom_v)),
+            lambda *_: open_size_sliders(self), ward_menu)
+        col_item = Gtk.MenuItem(label="Accessory colour")
+        col_menu = Gtk.Menu()
+        for name, hexv in ACCESSORY_COLOURS:
+            lab = ("\u2713 " if hexv == self.colour else "   ") + name
+            add(lab, (lambda hh: lambda *_: self.set_ward("colour", hh))(hexv), col_menu)
+        col_item.set_submenu(col_menu); ward_menu.append(col_item)
+        add("CREATE CLOTHES...", lambda *_: open_designer(self), ward_menu)
+        if self.custom_items:
+            my_item = Gtk.MenuItem(label="My Clothes")
+            my_menu = Gtk.Menu()
+            for it in self.custom_items:
+                lab = ("\u2713 " if self.custom_applied.get(it["slot"]) == it["name"]
+                       else "   ") + "%s (%s, %s)" % (
+                           it["name"], it["slot"],
+                           hv_label(it.get("size_h", it.get("size", 100)),
+                                    it.get("size_v", it.get("size", 100))))
+                add(lab, (lambda ii: lambda *_: self.apply_custom(ii))(it), my_menu)
+            del_item = Gtk.MenuItem(label="Delete custom...")
+            del_menu = Gtk.Menu()
+            for it in self.custom_items:
+                add(it["name"], (lambda ii: lambda *_: self.delete_custom(ii))(it), del_menu)
+            del_item.set_submenu(del_menu); my_menu.append(del_item)
+            my_item.set_submenu(my_menu); ward_menu.append(my_item)
+        add("Reset outfit", lambda *_: self.reset_outfit(), ward_menu)
+        ward_item.set_submenu(ward_menu); menu.append(ward_item)
+        add("Wave", lambda *_: self.set_state("wave", 90))
+        add("Sit down", lambda *_: self.set_state("sit", 400))
+        add("Go for a walk", lambda *_: self.set_state("walk", 400))
+        add("Drag me: click + hold", lambda *_: self.say("Hold and drag me, Babe"))
+        add("Turn Sammy pet off", lambda *_: self.turn_off())
+        menu.show_all(); menu.popup_at_pointer(ev)
+
+# ===== 1.1.17: accessory layers + CREATE CLOTHES designer =====
+# All drawing in 300x440 combo-canvas coordinates (waist y=212, feet y~428,
+# head centre x=150). Vector shapes: clean at pet size, colour/pattern/text/
+# image-print all render the same in preview and on the pet.
+FEET_X = {"jeans": (128, 172), "pants": (124, 176), "leggings": (128, 172),
+          "skirt": (132, 168), "long-skirt": (124, 176),
+          "overalls": (124, 176)}
+
+def _shade(rgb, f):
+    return tuple(min(1.0, c * f) for c in rgb)
+
+def _garment_path(cr, slot, base):
+    """Silhouette path for a custom garment; returns (cx, cy, w, h) print box."""
+    cr.new_path()
+    if slot == "top":
+        if base == "singlet":
+            pts = [(104, 106), (130, 94), (170, 94), (196, 106), (192, 150),
+                   (198, 220), (102, 220), (108, 150)]
+        elif base == "dress":
+            pts = [(98, 104), (126, 92), (174, 92), (202, 104), (194, 150),
+                   (220, 312), (80, 312), (106, 150)]
+        elif base == "long-sleeve" or base == "hoodie":
+            pts = [(90, 110), (120, 94), (180, 94), (210, 110), (228, 204),
+                   (202, 212), (196, 162), (200, 224), (100, 224),
+                   (104, 162), (98, 212), (72, 204)]
+        else:  # tee
+            pts = [(92, 110), (122, 94), (178, 94), (208, 110), (230, 152),
+                   (198, 166), (202, 228), (98, 228), (102, 166), (66, 150)]
+        box = (150, 158, 76, 76)
+    elif slot == "bottom":
+        if base == "shorts":  # legacy, migrated to pants on load
+            pts = [(98, 204), (202, 204), (210, 302), (160, 302), (150, 250),
+                   (140, 302), (90, 302)]
+        elif base == "skirt":
+            # real skirt scale: waist over hips, flared hem wider than
+            # the cheer skirt it replaces (canvas x89-220)
+            pts = [(96, 200), (204, 200), (232, 322), (68, 322)]
+        elif base == "leggings":
+            pts = [(100, 204), (200, 204), (194, 408), (162, 408), (150, 268),
+                   (138, 408), (106, 408)]
+        else:  # pants
+            pts = [(98, 204), (202, 204), (200, 410), (162, 410), (150, 272),
+                   (138, 410), (100, 410)]
+        box = (150, 258, 70, 60)
+    elif slot == "shoes":
+        box = (150, 424, 90, 26)
+        return box
+    else:  # hat
+        box = (150, 34, 80, 40)
+        return box
+    cr.move_to(*pts[0])
+    for pt in pts[1:]:
+        cr.line_to(*pt)
+    cr.close_path()
+    return box
+
+def draw_garment_outfit(cr, pet, top, bottom, top_h, top_v,
+                        bottom_h, bottom_v, skip=(), custom=None):
+    """300x440 canvas: unscaled body underlayer first (head, arms,
+    legs, feet never change size), then bottom and top GARMENT layers
+    scaled horizontal/vertical around waist/shoulders. Clothes only."""
+    sc = 440.0 / 528.0  # garment crop boxes are in 360x528 coords
+    bsc = 440.0 / pet.base_body_pix.get_height()
+    cr.save(); cr.translate(150 - pet.base_body_pix.get_width() * bsc / 2, 0)
+    cr.scale(bsc, bsc)
+    Gdk.cairo_set_source_pixbuf(cr, pet.base_body_pix, 0, 0); cr.paint()
+    cr.restore()
+    for slot, key, h, v, anchor in (
+            ("bottom", bottom, bottom_h, bottom_v, (150, 212)),
+            ("top", top, top_h, top_v, (150, 100))):
+        if slot == "top":
+            # 1.1.28 DRAW ORDER (Josh): base body -> bottom garment ->
+            # hair/arms overlay -> top garment LAST. The overlay is
+            # extracted by skin colour, so it contains her whole skin
+            # torso; drawing it after the top painted pink skin over
+            # the custom colour/print (green only at the sides).
+            # Before the top, the garment covers the torso and only
+            # hair/arms/hands outside its shape stay visible.
+            ov = skin_hair_overlay(pet)
+            if ov:
+                osc = 440.0 / ov.get_height()
+                cr.save()
+                cr.translate(150 - ov.get_width() * osc / 2, 0)
+                cr.scale(osc, osc)
+                Gdk.cairo_set_source_pixbuf(cr, ov, 0, 0)
+                cr.paint()
+                cr.restore()
+        if custom and slot in custom:
+            # custom garment owns this slot, drawn in its place in
+            # the sequence (bottom before overlay, top after it);
+            # the old garment is never drawn.
+            draw_custom_garment(cr, pet, custom[slot])
+            continue
+        if slot in skip:
+            continue
+        pix = pet.garment_pix.get((slot, key))
+        box = GARMENT_BOX.get(slot + "-" + key)
+        if not pix or not box:
+            continue
+        cr.save()
+        cr.translate(*anchor)
+        cr.scale(max(0.88, clamp_size(h) / 100.0),
+                 max(0.90, clamp_size(v) / 100.0))
+        cr.translate(-anchor[0], -anchor[1])
+        cr.translate(box[0] * sc, box[1] * sc); cr.scale(sc, sc)
+        Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0); cr.paint()
+        cr.restore()
+def _pattern(cr, pattern, rgb, box):
+    cx, cy, w, h = box
+    x0, y0, x1, y1 = cx - 90, 60, cx + 90, 440
+    dark, light = _shade(rgb, 0.55), _shade(rgb, 1.45)
+    if pattern == "stripes":
+        cr.set_source_rgb(*light)
+        for y in range(int(y0), int(y1), 22):
+            cr.rectangle(x0, y, x1 - x0, 9); cr.fill()
+    elif pattern == "chequered":
+        cr.set_source_rgb(*dark)
+        for yy in range(int(y0), int(y1), 24):
+            for xx in range(int(x0), int(x1), 24):
+                if ((xx // 24) + (yy // 24)) % 2 == 0:
+                    cr.rectangle(xx, yy, 24, 24); cr.fill()
+    elif pattern == "stars" or pattern == "hearts":
+        cr.set_source_rgb(*light)
+        for yy in range(int(y0) + 14, int(y1), 36):
+            for xx in range(int(x0) + 14, int(x1), 36):
+                if pattern == "stars":
+                    for i in range(5):
+                        a = -math.pi / 2 + i * 4 * math.pi / 5
+                        px, py = xx + 9 * math.cos(a), yy + 9 * math.sin(a)
+                        cr.line_to(px, py) if i else cr.move_to(px, py)
+                    cr.close_path(); cr.fill()
+                else:
+                    cr.move_to(xx, yy + 8)
+                    cr.curve_to(xx - 14, yy - 4, xx - 6, yy - 14, xx, yy - 5)
+                    cr.curve_to(xx + 6, yy - 14, xx + 14, yy - 4, xx, yy + 8)
+                    cr.fill()
+    elif pattern == "camo":
+        for i, col in enumerate((dark, light, _shade(rgb, 0.8))):
+            cr.set_source_rgb(*col)
+            seed = random.Random(42 + i)
+            for _ in range(16):
+                bx = seed.uniform(x0, x1); by = seed.uniform(y0, y1)
+                cr.save(); cr.translate(bx, by)
+                cr.scale(1.6, 0.8)
+                cr.arc(0, 0, seed.uniform(10, 20), 0, 2 * math.pi); cr.fill()
+                cr.restore()
+
+def draw_custom_garment(cr, pet, item):
+    slot, base = item["slot"], item.get("base", "tee")
+    rgb = hex_rgb(item.get("colour", "#1db954"))
+    # H/V sliders: scale the garment only, around its anchor
+    # 1.1.23: custom garments are FULL SIZE by default. They must not
+    # inherit the wardrobe H/V slot sliders (Josh had those ~55%, so
+    # his custom tee/skirt drew as tiny panels over the base clothes - old clothes showing). Only sizes saved on the item
+    # itself, from the designer sliders, scale it.
+    old = clamp_size(item.get("size", 100))
+    # minimum coverage: never shrink below full torso/hip cover
+    wf = max(0.88, clamp_size(item.get("size_h", old)) / 100.0)
+    lf = max(0.90, clamp_size(item.get("size_v", old)) / 100.0)
+    anchor = {"top": (150, 96), "bottom": (150, 210),
+              "shoes": (150, 424), "hat": (150, 30)}[slot]
+    cr.save()
+    cr.translate(*anchor); cr.scale(wf, lf); cr.translate(-anchor[0], -anchor[1])
+    try:
+        _draw_custom_garment_inner(cr, pet, item, slot, base, rgb)
+    finally:
+        cr.restore()
+
+def _pixbuf_pixels(pix):
+    """(bytearray, w, h, rowstride, channels) copy of a pixbuf."""
+    w, h = pix.get_width(), pix.get_height()
+    if not pix.get_has_alpha():
+        pix = pix.add_alpha(False, 0, 0, 0)
+    return bytearray(pix.get_pixels()), w, h, pix.get_rowstride(), pix.get_n_channels()
+
+def _pixbuf_from(data, w, h, rowstride):
+    return GdkPixbuf.Pixbuf.new_from_bytes(
+        GLib.Bytes(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8,
+        w, h, rowstride)
+
+def _pattern_factor(pattern, x, y):
+    """Brightness multiplier for a pattern at frame coords."""
+    if pattern == "stripes":
+        return 1.35 if (y // 26) % 2 else 0.8
+    if pattern == "chequered":
+        return 1.3 if ((x // 28) + (y // 28)) % 2 else 0.62
+    if pattern in ("stars", "hearts"):
+        cx, cy = (x % 44) - 22, (y % 44) - 22
+        return 1.45 if cx * cx + cy * cy < 110 else 0.92
+    if pattern == "camo":
+        v = math.sin(x * 0.11 + y * 0.07) + math.sin(x * 0.05 - y * 0.13)
+        return 0.62 if v < -0.7 else (1.3 if v > 0.8 else 0.95)
+    return 1.0
+
+def recoloured_garment(pet, item):
+    """Custom garment = actual garment-shape layer recoloured to the
+    chosen colour (shading kept), pattern + image print baked in
+    inside the garment alpha. Cached per item signature."""
+    slot, base = item["slot"], item.get("base", "tee")
+    key = CUSTOM_BASE_KEY.get(slot, {}).get(base)
+    src = pet.custom_garment_pix.get((slot, key))
+    if src is None:
+        return None
+    _img = item.get("image")
+    try:
+        _img_sig = (_img, os.path.getmtime(_img)) if _img else None
+    except OSError:
+        _img_sig = _img
+    sig = (slot, base, item.get("colour"), item.get("pattern"),
+           _img_sig)  # 1.1.28: colour/pattern/print change = new sig
+    hit = pet._recolour_cache.get(sig)
+    if hit is not None:
+        return hit
+    rgb = [int(c * 255) for c in hex_rgb(item.get("colour", "#1db954"))]
+    pattern = item.get("pattern", "plain")
+    box = CUSTOM_GARMENT_BOX[slot]
+    # optional image print, mapped into a chest/hip print box
+    img = None
+    img_path = item.get("image")
+    if img_path and os.path.exists(img_path):
+        try:
+            ip = GdkPixbuf.Pixbuf.new_from_file(img_path)
+            img = _pixbuf_pixels(ip)
+        except Exception:
+            img = None
+    # 1.1.25: image print LOCKS AROUND HER BODY - fills the whole
+    # garment, warped like fabric on a torso (edges compress and droop
+    # as they wrap round), garment shading/folds multiplied into the
+    # print, edges follow the garment alpha. No flat rectangle.
+    pcx, half_w = 180, (86 if slot == "top" else 76)
+    gy0, gy1 = box[1], box[3]
+    data, w, h, stride, nch = _pixbuf_pixels(src)
+    for yy in range(h):
+        fy = box[1] + yy
+        row = yy * stride
+        for xx in range(w):
+            i = row + xx * nch
+            if data[i + 3] < 10:
+                continue
+            fx = box[0] + xx
+            lum = (0.299 * data[i] + 0.587 * data[i + 1]
+                   + 0.114 * data[i + 2]) / 255.0
+            f = (0.35 + 0.85 * lum) * _pattern_factor(pattern, fx, fy)
+            r = min(255, int(rgb[0] * f))
+            g = min(255, int(rgb[1] * f))
+            b = min(255, int(rgb[2] * f))
+            if img:
+                idata, iw, ih, istride, inch = img
+                nx = max(-1.15, min(1.15, (fx - pcx) / half_w))
+                # cylindrical wrap: sample faster toward the sides so
+                # the print compresses as it wraps round her body
+                u = 0.5 + 0.5 * math.tan(nx * 0.92) / math.tan(0.92)
+                # fabric droop: sides sit lower than the centre
+                fy_w = fy - 20.0 * nx * nx
+                v = (fy_w - gy0) / max(1, gy1 - gy0)
+                ix = int(u * iw) % iw
+                iy = int(v * ih) % ih
+                j = iy * istride + ix * inch
+                if inch < 4 or idata[j + 3] > 40:
+                    # shading/folds preserved: print multiplied by
+                    # garment luminance, feathered by garment alpha
+                    sh = 0.42 + 0.82 * lum
+                    blend = min(1.0, data[i + 3] / 200.0)
+                    r = int(r * (1 - blend) + min(255, idata[j] * sh) * blend)
+                    g = int(g * (1 - blend) + min(255, idata[j + 1] * sh) * blend)
+                    b = int(b * (1 - blend) + min(255, idata[j + 2] * sh) * blend)
+            data[i], data[i + 1], data[i + 2] = r, g, b
+    pix = _pixbuf_from(data, w, h, stride)
+    if len(pet._recolour_cache) > 24:
+        pet._recolour_cache.clear()
+    pet._recolour_cache[sig] = pix
+    return pix
+
+def skin_hair_overlay(pet):
+    """Hair/arms/hands from the base body, drawn over custom garments
+    so hair falls over the top naturally and no fringe shows."""
+    if pet._skin_overlay_pix is not None:
+        return pet._skin_overlay_pix
+    if not pet.base_body_pix:
+        return None
+    data, w, h, stride, nch = _pixbuf_pixels(pet.base_body_pix)
+    # scale rows to 360x528 frame coords for the y cutoff
+    ycut = int(246 * h / 528.0)  # 1.1.26: hair/arms/hands only, never midriff over garments
+    for yy in range(h):
+        row = yy * stride
+        for xx in range(w):
+            i = row + xx * nch
+            r, g, b = data[i], data[i + 1], data[i + 2]
+            if yy > ycut or not (r > g > b and r - b > 28 and g - b > 9
+                                 and r > 98):
+                data[i + 3] = 0
+    pet._skin_overlay_pix = _pixbuf_from(data, w, h, stride)
+    return pet._skin_overlay_pix
+
+def _draw_custom_garment_inner(cr, pet, item, slot, base, rgb):
+    if slot == "shoes":
+        _draw_shoes(cr, pet, base, rgb)
+        return
+    if slot == "hat":
+        _draw_hat(cr, base, rgb)
+        return
+    pix = recoloured_garment(pet, item)
+    if pix is None:
+        return
+    # garment layer is in 360x528 frame coords; canvas is 300x440
+    sc = 440.0 / 528.0
+    box = CUSTOM_GARMENT_BOX[slot]
+    # pixbuf spans the box exactly in frame coords; scale to canvas
+    cr.save()
+    cr.translate(box[0] * sc, box[1] * sc)
+    cr.scale(sc, sc)
+    Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+    cr.paint()
+    cr.restore()
+    text = (item.get("text") or "").strip()
+    if text:
+        cx, cy, w = 150, (154 if slot == "top" else 254), 110
+        cr.set_source_rgb(1, 1, 1)
+        size = 26
+        cr.set_font_size(size)
+        tw = cr.text_extents(text).width
+        if tw > w + 30:
+            cr.set_font_size(size * (w + 30) / tw)
+            tw = cr.text_extents(text).width
+        cr.move_to(cx - tw / 2, cy + 8)
+        cr.show_text(text)
+
+def _draw_shoes(cr, pet, kind, rgb):
+    for fx in FEET_X.get(pet.bottom, (128, 172)):
+        if kind == "boots":
+            cr.set_source_rgb(*_shade(rgb, 0.6))
+            cr.rectangle(fx - 13, 392, 26, 34); cr.fill()
+            cr.rectangle(fx - 15, 420, 34, 12); cr.fill()
+        elif kind == "sandals":
+            cr.set_source_rgb(*rgb)
+            cr.rectangle(fx - 14, 428, 32, 6); cr.fill()
+            cr.set_line_width(4); cr.move_to(fx - 10, 430)
+            cr.line_to(fx + 2, 416); cr.line_to(fx + 14, 430); cr.stroke()
+        else:  # sneakers / cheer-shoes
+            cr.set_source_rgb(*rgb)
+            cr.move_to(fx - 15, 432); cr.line_to(fx - 13, 418)
+            cr.line_to(fx + 4, 414); cr.line_to(fx + 19, 424)
+            cr.line_to(fx + 19, 432); cr.close_path(); cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.rectangle(fx - 15, 429, 34, 5); cr.fill()
+
+def _draw_socks(cr, pet, kind, rgb):
+    for fx in FEET_X.get(pet.bottom, (128, 172)):
+        cr.set_source_rgb(1, 1, 1) if kind == "white" else cr.set_source_rgb(*rgb)
+        cr.rectangle(fx - 11, 388, 22, 30); cr.fill()
+        if kind == "striped":
+            cr.set_source_rgb(1, 1, 1)
+            for y in (392, 402, 412):
+                cr.rectangle(fx - 11, y, 22, 4); cr.fill()
+
+def _draw_hat(cr, kind, rgb):
+    if kind == "bow":
+        cr.set_source_rgb(*rgb)
+        for sgn in (-1, 1):
+            cr.move_to(150, 26)
+            cr.line_to(150 + sgn * 34, 8); cr.line_to(150 + sgn * 34, 44)
+            cr.close_path(); cr.fill()
+        cr.arc(150, 26, 8, 0, 2 * math.pi); cr.fill()
+    elif kind == "sunhat":
+        cr.set_source_rgb(*rgb)
+        cr.save(); cr.translate(150, 40); cr.scale(1, 0.32)
+        cr.arc(0, 0, 52, 0, 2 * math.pi); cr.fill(); cr.restore()
+        cr.arc(150, 40, 27, math.pi, 2 * math.pi); cr.fill()
+    else:  # cap
+        cr.set_source_rgb(*rgb)
+        cr.arc(150, 42, 30, math.pi, 2 * math.pi); cr.fill()
+        cr.rectangle(150, 38, 44, 7); cr.fill()
+
+def _draw_prop(cr, kind, rgb):
+    if kind == "pompoms":
+        for cx in (52, 248):
+            for i in range(26):
+                a = i * 2.4; r = 6 + (i % 5) * 5
+                cr.set_source_rgb(*(_shade(rgb, 1.3) if i % 2 else rgb))
+                cr.arc(cx + r * math.cos(a), 248 + r * math.sin(a), 7, 0,
+                       2 * math.pi); cr.fill()
+    elif kind == "spanner":
+        cr.save(); cr.translate(248, 238); cr.rotate(0.6)
+        cr.set_source_rgb(0.75, 0.78, 0.82)
+        cr.rectangle(-5, -34, 10, 62); cr.fill()
+        cr.arc(0, -40, 13, 0, 2 * math.pi); cr.fill()
+        cr.set_operator(0)  # OPERATOR_CLEAR punches the spanner ring hole
+        cr.arc(0, -40, 7, 0, 2 * math.pi); cr.fill()
+        cr.set_operator(2); cr.restore()
+    elif kind == "flag":
+        cr.set_source_rgb(0.4, 0.28, 0.16); cr.set_line_width(5)
+        cr.move_to(238, 250); cr.line_to(238, 108); cr.stroke()
+        for yy in range(6):
+            for xx in range(7):
+                cr.set_source_rgb(0.05, 0.05, 0.05) if (xx + yy) % 2 else cr.set_source_rgb(1, 1, 1)
+                cr.rectangle(240 + xx * 9, 108 + yy * 9, 9, 9); cr.fill()
+    elif kind == "beachball":
+        cols = [(0.9, 0.2, 0.2), (1, 0.85, 0.1), (0.15, 0.6, 0.95),
+                (0.95, 0.45, 0.75), (0.2, 0.8, 0.4), (1, 1, 1)]
+        for i, col in enumerate(cols):
+            cr.set_source_rgb(*col)
+            cr.move_to(246, 246)
+            cr.arc(246, 246, 34, i * math.pi / 3, (i + 1) * math.pi / 3)
+            cr.close_path(); cr.fill()
+
+def applied_custom(pet):
+    """{slot: item} for custom clothes currently worn."""
+    custom = {}
+    for item in pet.custom_items:
+        if pet.custom_applied.get(item["slot"]) == item["name"]:
+            custom[item["slot"]] = item
+    return custom
+
+def draw_layered_outfit(cr, pet, custom, top_h, top_v, bottom_h, bottom_v):
+    """1.1.21 replacement rendering: unscaled base body (skin arms,
+    skin only) first, then ONLY the non-custom slot garments,
+    then custom garments. A custom top/bottom fully replaces the old
+    garment in its slot - where it does not cover, skin/base shows,
+    never the previous outfit. Used on desktop and designer preview."""
+    # 1.1.28: exact order base -> bottom -> hair/arms -> top,
+    # custom garments drawn in their slot's place in that order.
+    draw_garment_outfit(cr, pet, pet.top, pet.bottom, top_h, top_v,
+                        bottom_h, bottom_v, custom=custom)
+    draw_accessories(cr, pet, custom)
+
+# Slot regions in 300x440 canvas erased+rebased when a custom garment
+# replaces that slot (waist seam y=214).
+CUSTOM_SLOT_REGION = {"top": (10, 66, 280, 160),
+                      "bottom": (10, 198, 280, 242),
+                      "shoes": (85, 416, 130, 24),
+                      "hat": (95, 0, 110, 62)}
+
+def draw_replacement_outfit(cr, pet, custom, combo_pix):
+    """Combo frame, then for each custom slot: erase the old garment
+    in that slot's region, redraw the base body there (skin arms/legs,
+    skin only), then draw the custom garment. The other slot
+    keeps its perfect combo garment; nothing of the replaced garment
+    can peek out around a smaller custom piece."""
+    sc = 440.0 / combo_pix.get_height()
+    cr.save(); cr.translate(150 - combo_pix.get_width() * sc / 2, 0)
+    cr.scale(sc, sc)
+    Gdk.cairo_set_source_pixbuf(cr, combo_pix, 0, 0); cr.paint()
+    cr.restore()
+    for slot in ("bottom", "top", "shoes", "hat"):
+        if slot not in custom:
+            continue
+        x, y, w, h = CUSTOM_SLOT_REGION[slot]
+        cr.save(); cr.rectangle(x, y, w, h); cr.clip()
+        cr.set_operator(0); cr.paint()  # OPERATOR_CLEAR: old garment gone
+        cr.set_operator(2)
+        # 1.1.23 audit: scale from the ACTUAL base-body pixbuf size
+        # and centre it exactly like the combo frame, never assume
+        # 360x528 - a size mismatch shrinks/offsets the base layer.
+        bsc = 440.0 / pet.base_body_pix.get_height()
+        cr.translate(150 - pet.base_body_pix.get_width() * bsc / 2, 0)
+        cr.scale(bsc, bsc)
+        Gdk.cairo_set_source_pixbuf(cr, pet.base_body_pix, 0, 0); cr.paint()
+        cr.restore()
+    if "bottom" in custom:
+        draw_custom_garment(cr, pet, custom["bottom"])
+    if "top" in custom:
+        draw_custom_garment(cr, pet, custom["top"])
+    draw_accessories(cr, pet, custom)
+
+def draw_accessories(cr, pet, custom):
+    rgb = hex_rgb(pet.colour)
+    if pet.socks != "none":
+        _draw_socks(cr, pet, pet.socks, rgb)
+    if "shoes" in custom:
+        draw_custom_garment(cr, pet, custom["shoes"])
+    elif pet.shoes != "as-is":
+        _draw_shoes(cr, pet, pet.shoes, rgb)
+    if "hat" in custom:
+        draw_custom_garment(cr, pet, custom["hat"])
+    elif pet.hat != "as-is":
+        _draw_hat(cr, pet.hat, rgb)
+    if pet.prop != "as-is":
+        _draw_prop(cr, pet.prop, rgb)
+
+def draw_wardrobe_layers(cr, pet):
+    """Accessories over the combo frame (no custom top/bottom here:
+    those go through draw_layered_outfit so nothing stacks)."""
+    custom = applied_custom(pet)
+    if not pet.base_body_pix:  # fallback only: no base to replace over
+        if "bottom" in custom:
+            draw_custom_garment(cr, pet, custom["bottom"])
+        if "top" in custom:
+            draw_custom_garment(cr, pet, custom["top"])
+    draw_accessories(cr, pet, custom)
+
+def make_image_item(pet, path, slot):
+    """Copy a dropped/picked image in and save it as a custom print item."""
+    try:
+        GdkPixbuf.Pixbuf.new_from_file(path)
+    except Exception:
+        pet.say("That image won't load, Babe")
+        return None
+    os.makedirs(CUSTOM_IMG_DIR, exist_ok=True)
+    name = "Print %s" % time.strftime("%d %b %H:%M:%S")
+    dest = os.path.join(CUSTOM_IMG_DIR,
+                        "%d-%s" % (int(time.time()), os.path.basename(path)))
+    shutil.copyfile(path, dest)
+    item = {"name": name, "slot": slot, "base": "tee" if slot == "top" else "pants",
+            "colour": pet.colour, "pattern": "plain", "text": "",
+            "image": dest,
+            "size_h": pet.slot_sizes(slot)[0] if slot in ("top", "bottom") else 100,
+            "size_v": pet.slot_sizes(slot)[1] if slot in ("top", "bottom") else 100}
+    pet.custom_items = [i for i in pet.custom_items if i["name"] != name] + [item]
+    save_custom_items(pet.custom_items)
+    return item
+
+def _size_slider(initial, on_change):
+    """50-150% slider with XS..XXL marks; on_change(pct) fires live."""
+    scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,
+                                     SIZE_MIN, SIZE_MAX, 1)
+    scale.set_value(clamp_size(initial))
+    scale.set_digits(0)
+    scale.set_size_request(260, -1)
+    for pct in (88, 100, 110, 130, 150):
+        scale.add_mark(pct, Gtk.PositionType.BOTTOM, size_name(pct))
+    scale.connect("value-changed",
+                  lambda w: on_change(clamp_size(w.get_value())))
+    return scale
+
+def open_size_sliders(pet):
+    """Clothes H/V sliders: top/bottom x horizontal/vertical, live.
+    Only the clothes scale - her body stays the same size."""
+    win = Gtk.Window(title="CLOTHES SIZES H/V - Virtual Sammy")
+    win.set_default_size(460, 300)
+    grid = Gtk.Grid(column_spacing=10, row_spacing=10, margin=14)
+    win.add(grid)
+    grid.attach(Gtk.Label(
+        label="Drag a slider - only her clothes change, Babe", xalign=0),
+        0, 0, 3, 1)
+    sliders = {}
+    rows = (("top", "h", "Top horizontal"), ("top", "v", "Top vertical"),
+            ("bottom", "h", "Bottom horizontal"),
+            ("bottom", "v", "Bottom vertical"))
+    for row, (slot, axis, label) in enumerate(rows, start=1):
+        cur = pet.slot_sizes(slot)[0 if axis == "h" else 1]
+        val = Gtk.Label(label="%d%%" % cur, xalign=0)
+        def changed(pct, slot=slot, axis=axis, val=val):
+            pet.set_size(slot, axis, pct)
+            val.set_text("%d%%" % pct)
+        scale = _size_slider(cur, changed)
+        sliders[(slot, axis)] = scale
+        grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+        grid.attach(scale, 1, row, 1, 1)
+        grid.attach(val, 2, row, 1, 1)
+    reset = Gtk.Button(label="Reset all to 100%")
+    def do_reset(*_):
+        for scale in sliders.values():
+            scale.set_value(100)  # fires changed -> set_size
+        pet.say("Clothes sizes reset, Babe!")
+    reset.connect("clicked", do_reset)
+    grid.attach(reset, 0, 5, 3, 1)
+    win.show_all(); win.present()
+def open_designer(pet):
+    win = Gtk.Window(title="CREATE CLOTHES - Virtual Sammy")
+    win.set_default_size(560, 520)
+    grid = Gtk.Grid(column_spacing=10, row_spacing=8, margin=12)
+    win.add(grid)
+    state = {"slot": "top", "base": "tee", "pattern": "plain",
+             "colour": pet.colour, "text": "", "image": None,
+             "size_h": 100, "size_v": 100}  # 1.1.23 full size default
+    preview = Gtk.DrawingArea()
+    preview.set_size_request(240, 360)
+    def current_item():
+        return {"name": "preview", "slot": state["slot"],
+                "base": state["base"], "colour": state["colour"],
+                "pattern": state["pattern"], "text": state["text"],
+                "image": state["image"], "size_h": state["size_h"],
+                "size_v": state["size_v"]}
+    def on_preview(w, cr):
+        cr.set_source_rgb(0.12, 0.12, 0.14); cr.paint()
+        p = pet.preview_frame()
+        if p:
+            k = 340 / 440.0
+            cr.save(); cr.translate(120, 350); cr.scale(k, k)
+            cr.translate(-150, -440)
+            # garment layers; designer slot uses H/V sliders live,
+            # body underlayer unscaled
+            th, tv = (state["size_h"], state["size_v"]) \
+                if state["slot"] == "top" else pet.slot_sizes("top")
+            bh, bv = (state["size_h"], state["size_v"]) \
+                if state["slot"] == "bottom" else pet.slot_sizes("bottom")
+            if pet.base_body_pix:
+                # 1.1.21: item being edited REPLACES its slot in the
+                # preview too - old garment erased, skin-only
+                # base shows where the custom garment doesn't cover.
+                custom = applied_custom(pet)
+                custom[state["slot"]] = current_item()
+                # 1.1.22: preview identical to desktop route
+                draw_layered_outfit(cr, pet, custom, th, tv, bh, bv)
+            else:
+                sc = 440.0 / p.get_height()
+                cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+                cr.scale(sc, sc)
+                Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+                cr.restore()
+                draw_custom_garment(cr, pet, current_item())
+            cr.restore()
+        return False
+    preview.connect("draw", on_preview)
+    preview.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+    preview.drag_dest_add_uri_targets()
+    def on_preview_drop(w, ctx, x, y, data, info, time_):
+        for uri in (data.get_uris() or []):
+            path = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+            if path and os.path.isfile(path):
+                state["image"] = path
+                img_label.set_text("Print: %s" % os.path.basename(path))
+                preview.queue_draw()
+                break
+        Gtk.drag_finish(ctx, True, False, time_)
+        return True
+    preview.connect("drag-data-received", on_preview_drop)
+    grid.attach(preview, 0, 0, 1, 16)
+    row = [0]
+    def add_row(label, widget):
+        grid.attach(Gtk.Label(label=label, xalign=0), 1, row[0], 1, 1)
+        grid.attach(widget, 2, row[0], 1, 1)
+        row[0] += 1
+        return widget
+    def combo(options, initial, on_change):
+        c = Gtk.ComboBoxText()
+        for o in options:
+            c.append_text(o)
+        c.set_active(options.index(initial))
+        c.connect("changed", lambda w: on_change(w.get_active_text()))
+        return c
+    base_combo = combo(CUSTOM_BASES["top"], "tee",
+                       lambda v: (state.update(base=v), preview.queue_draw()))
+    size_h_val = Gtk.Label(label="%d%%" % state["size_h"], xalign=0)
+    size_v_val = Gtk.Label(label="%d%%" % state["size_v"], xalign=0)
+    def size_h_changed(pct):
+        state["size_h"] = pct
+        size_h_val.set_text("%d%%" % pct)
+        preview.queue_draw()
+    def size_v_changed(pct):
+        state["size_v"] = pct
+        size_v_val.set_text("%d%%" % pct)
+        preview.queue_draw()
+    size_h_slider = _size_slider(state["size_h"], size_h_changed)
+    size_v_slider = _size_slider(state["size_v"], size_v_changed)
+    def slot_changed(v):
+        state["slot"] = v
+        base_combo.remove_all()
+        for b in CUSTOM_BASES[v]:
+            base_combo.append_text(b)
+        base_combo.set_active(0)
+        state["base"] = CUSTOM_BASES[v][0]
+        # sliders start from that slot's current H/V sizes
+        h, v_ = pet.slot_sizes(v) if v in ("top", "bottom") else (100, 100)
+        size_h_slider.set_value(h); size_v_slider.set_value(v_)
+        preview.queue_draw()
+    add_row("Slot", combo(CUSTOM_SLOTS, "top", slot_changed))
+    add_row("Base style", base_combo)
+    add_row("Pattern", combo(CUSTOM_PATTERNS, "plain",
+                             lambda v: (state.update(pattern=v),
+                                        preview.queue_draw())))
+    for lab, slider, val in (("Size horizontal", size_h_slider, size_h_val),
+                             ("Size vertical", size_v_slider, size_v_val)):
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.pack_start(slider, True, True, 0)
+        box.pack_start(val, False, False, 0)
+        add_row(lab, box)
+    colour_btn = Gtk.ColorButton()
+    rgba = Gdk.RGBA(); rgba.parse(state["colour"]); colour_btn.set_rgba(rgba)
+    def colour_changed(w):
+        c = w.get_rgba()
+        state["colour"] = "#%02x%02x%02x" % (int(c.red * 255),
+                                             int(c.green * 255),
+                                             int(c.blue * 255))
+        preview.queue_draw()
+    colour_btn.connect("color-set", colour_changed)
+    add_row("Colour", colour_btn)
+    text_entry = Gtk.Entry(placeholder_text="Text across it, e.g. EVADN")
+    text_entry.connect("changed", lambda w: (state.update(text=w.get_text()),
+                                             preview.queue_draw()))
+    add_row("Text/logo", text_entry)
+    img_label = Gtk.Label(label="Print image: none (drop one here)", xalign=0)
+    pick = Gtk.Button(label="Pick print image...")
+    def pick_image(*_):
+        dlg = Gtk.FileChooserDialog(title="Pick print image", parent=win,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL,
+                        "Open", Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            state["image"] = dlg.get_filename()
+            img_label.set_text("Print: %s" % os.path.basename(state["image"]))
+            preview.queue_draw()
+        dlg.destroy()
+    pick.connect("clicked", pick_image)
+    add_row("Image print", pick)
+    grid.attach(img_label, 1, row[0], 2, 1); row[0] += 1
+    name_entry = Gtk.Entry(placeholder_text="Name it, e.g. EVADN tee")
+    add_row("Save as", name_entry)
+    save_btn = Gtk.Button(label="SAVE + WEAR IT")
+    def save_item(*_):
+        name = name_entry.get_text().strip() or "My %s" % state["base"]
+        item = current_item(); item["name"] = name
+        if state["image"]:
+            os.makedirs(CUSTOM_IMG_DIR, exist_ok=True)
+            dest = os.path.join(CUSTOM_IMG_DIR, "%d-%s" % (
+                int(time.time()), os.path.basename(state["image"])))
+            try:
+                shutil.copyfile(state["image"], dest)
+                item["image"] = dest
+            except Exception:
+                item["image"] = None
+        pet.custom_items = [i for i in pet.custom_items
+                            if i["name"] != name] + [item]
+        save_custom_items(pet.custom_items)
+        pet.apply_custom(item)
+        win.destroy()
+    save_btn.connect("clicked", save_item)
+    grid.attach(save_btn, 1, row[0], 2, 1)
+    win.show_all()
+    win.present()
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        print("frames:", FRAMES)
+        for m in MODES[1:]:
+            print(m, "frames:", MODE_PATHS.get(m, []))
+        ok = any(FRAMES)
+        for f in [f for f in FRAMES if f] + [p for v in MODE_PATHS.values() for p in v]:
+            GdkPixbuf.Pixbuf.new_from_file(f)
+        counts = {m: len(MODE_PATHS.get(m, [])) for m in MODES[1:]}
+        combos = sum(1 for t in TOP_KEYS for b in BOTTOM_KEYS
+                     if _find("combo-%s-%s-0.png" % (t, b)))
+        cart = sum(1 for i in range(6) if _find("cartwheel%d.png" % i))
+        walk = sum(1 for t in TOP_KEYS if _find("walk-%s-0.png" % t))
+        garments = sum(1 for slot, keys in (("top", TOP_KEYS),
+                                            ("bottom", BOTTOM_KEYS))
+                       for k in keys if _find("garment-%s-%s.png" % (slot, k)))
+        print("SAMMY PET SELFTEST", "OK" if ok else "FAIL", "| modes:", counts,
+              "| wardrobe combos:", combos, "/96 | cartwheel frames:", cart,
+              "/6 | walk outfits:", walk, "/8 | garment layers:", garments,
+              "/16 | custom garment layers:",
+              sum(1 for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS))
+                  for k in keys if _find("custom-garment-%s-%s.png" % (slot, k))),
+              "/16 | base body:", bool(_find("base-body.png")))
+        sys.exit(0 if ok else 1)
+    log("pet starting, args:", sys.argv[1:], "DISPLAY:", os.environ.get("DISPLAY"))
+    if os.path.exists(os.path.expanduser("~/.config/evadn-sammy-pet-off")) \
+            and "--force" not in sys.argv:
+        log("pet off flag set - not starting")
+        sys.exit(0)
+    os.makedirs(os.path.expanduser("~/.cache"), exist_ok=True)
+    _lock = open(os.path.expanduser("~/.cache/sammy-pet.lock"), "w")
+    try:
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+    try:
+        _pet = Pet(); _pet.show_all(); _pet.present()
+        log("pet window up, mode:", _pet.mode)
+        Gtk.main()
+        log("pet main loop ended")
+    except Exception:
+        log("pet crashed:\n" + traceback.format_exc())
+        raise
+PET129_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-pet
+echo "  Sammy pet self-test:"; evadn-sammy-pet --selftest || echo "  SELFTEST FAILED - see ~/.cache/evadn-sammy.log"
+rm -f "$HOME/.config/evadn-sammy-pet-off"
+export DISPLAY="${DISPLAY:-:0}"
+setsid nohup /usr/local/bin/evadn-sammy-supervisor >>"$HOME/.cache/evadn-sammy.log" 2>&1 &
+sleep 3
+if pgrep -af "^python3 /usr/local/bin/evadn-sammy-pet"; then
+  echo "  Virtual Sammy is running."
+else
+  echo "  Pet not running yet - last log lines:"; tail -20 "$HOME/.cache/evadn-sammy.log" 2>/dev/null
+fi
+echo "ANONYMOUS 1.1.29" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.29: cheer skirt is hot pink #FC22B7 now, plus yellow tee and 7 more tops in Wardrobe > Top."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.28" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.29 =====
