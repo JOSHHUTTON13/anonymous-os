@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.34"
+VERSION="1.1.35"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -74802,3 +74802,25 @@ echo "  1.1.34: custom image print now shows while she walks too, and skin-tone 
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.32" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.34 =====
+
+# ===== 1.1.35: Virtual Sammy removed (Josh asked) =====
+if ver_lt "$INSTALLED" "1.1.35"; then
+echo ""
+echo "[1.1.35] Removing Virtual Sammy pet..."
+pkill -f "evadn-sammy-supervisor" 2>/dev/null || true
+pkill -f "^python3 /usr/local/bin/evadn-sammy-pet" 2>/dev/null || true
+sleep 1
+sudo rm -f /usr/local/bin/evadn-sammy-pet /usr/local/bin/evadn-sammy-supervisor /usr/local/bin/evadn-sammy-modes /usr/local/bin/evadn-sammy-cheer-toggle /usr/local/bin/evadn-sammy-pet-toggle
+sudo rm -rf /usr/share/evadn-os/sammy
+sudo rm -f /etc/xdg/autostart/anonymous-sammy-pet.desktop
+rm -rf "$HOME/.local/share/evadn-os/sammy"
+rm -f "$HOME/.config/autostart/anonymous-sammy-pet.desktop" "$HOME/.local/share/applications/anonymous-sammy-cheer.desktop" "$HOME/.local/share/applications/anonymous-sammy-modes.desktop"
+rm -f "$HOME/Desktop/Sammy Cheerleader.desktop" "$HOME/Desktop/Sammy Modes.desktop" "$HOME/Desktop/Sammy Pet.desktop"
+rm -f "$HOME/.config/evadn-sammy-cheerleader" "$HOME/.config/evadn-sammy-mode" "$HOME/.config/evadn-sammy-pet-off" "$HOME/.config/evadn-sammy-pos" "$HOME/.config/evadn-sammy-wardrobe.json" "$HOME/.config/evadn-sammy-custom.json" "$HOME/.config/evadn-sammy-sync.json"
+rm -rf "$HOME/.config/evadn-sammy-custom-img"
+rm -f "$HOME/.cache/evadn-sammy.log" "$HOME/.cache/evadn-sammy-supervisor.lock" "$HOME/.cache/sammy-pet.log" "$HOME/.cache/sammy-pet.lock"
+echo "ANONYMOUS 1.1.35" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.35: Virtual Sammy pet removed. ANONYMOUS otherwise unchanged."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.34" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.35 =====
