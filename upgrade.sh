@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.29"
+VERSION="1.1.30"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -68940,3 +68940,2818 @@ echo "  1.1.29: cheer skirt is hot pink #FC22B7 now, plus yellow tee and 7 more 
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.28" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.29 =====
+
+# ===== 1.1.30: Virtual Sammy phone sync =====
+if ver_lt "$INSTALLED" "1.1.30"; then
+echo ""
+echo "[1.1.30] Virtual Sammy: phone sync..."
+mkdir -p "$HOME/.cache" "$HOME/.config"
+echo "$(date '+%F %T') 1.1.30 upgrade: phone sync" >>"$HOME/.cache/evadn-sammy.log"
+touch "$HOME/.config/evadn-sammy-pet-off"
+pkill -f "evadn-sammy-supervisor" 2>/dev/null || true
+pkill -f "^python3 /usr/local/bin/evadn-sammy-pet" 2>/dev/null || true
+sleep 1
+sudo tee /usr/local/bin/evadn-sammy-pet >/dev/null <<'PET130_EOF'
+#!/usr/bin/env python3
+# Virtual Sammy desktop pet (ANONYMOUS 1.1.20 full-frame fix): modes Normal / Cheerleader /
+# Beach (sundress, hat, sunglasses, beach ball) / Mechanic (overalls, cap,
+# spanner) / Racer (racing jacket, cap, chequered flag). Right-click her ->
+# Mode submenu, or Sammy Modes desktop icon. Mode persists in
+# ~/.config/evadn-sammy-mode. Click-and-hold drag moves her anywhere;
+# position persists in ~/.config/evadn-sammy-pos; walking resumes from there.
+# Plain click (no drag) = Talk to Sammy. No camera/mic access.
+import colorsys, fcntl, gi, json, math, os, random, shutil, string, subprocess, sys, threading, time, traceback, urllib.parse, urllib.request
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+
+DIRS = ["/usr/share/evadn-os/sammy",
+        os.path.expanduser("~/.local/share/evadn-os/sammy")]
+LOG = os.path.expanduser("~/.cache/evadn-sammy.log")
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + " ".join(str(x) for x in a) + "\n")
+    except Exception:
+        pass
+FRAMES = []
+MODE_FILES = {"cheerleader": ["cheer0.png", "cheer1.png", "cheer2.png"],
+              "beach": ["beach0.png", "beach1.png"],
+              "mechanic": ["mechanic0.png", "mechanic1.png"],
+              "racer": ["racer0.png", "racer1.png"]}
+MODE_PATHS = {}
+def _find(name):
+    for d in DIRS:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return None
+# 1.1.15: merge across dirs; a missing frame must never kill the pet.
+FRAMES = [_find("frame%d.png" % i) for i in range(8)]
+for m, files in MODE_FILES.items():
+    MODE_PATHS[m] = [p for p in (_find(f) for f in files) if p]
+MODE_CFG = os.path.expanduser("~/.config/evadn-sammy-mode")
+CHEER_CFG = os.path.expanduser("~/.config/evadn-sammy-cheerleader")
+POS_CFG = os.path.expanduser("~/.config/evadn-sammy-pos")
+WARD_CFG = os.path.expanduser("~/.config/evadn-sammy-wardrobe.json")
+# 1.1.16: TRUE mix-and-match. Top and bottom are independent; every
+# top x bottom combo is a pre-composited full-body frame
+# (combo-<top>-<bottom>-<0|1>.png), so changing one never touches the
+# other and nothing can stack or be left behind.
+# 1.1.29: pink cheer skirt (#FC22B7) + more tops (Josh: yellow top
+# she has, more variety, boring). Normal tops only.
+TOP_KEYS = ["normal", "yellow-tee", "mustard-long", "striped-tee",
+            "floral-blouse", "denim-jacket", "cardigan",
+            "evadn-jersey", "flannel-shirt",
+            "cheer", "beach", "mechanic", "racer",
+            "hoodie", "singlet", "dress"]
+TOP_LABELS = {"normal": "Normal tee", "yellow-tee": "Yellow tee",
+              "mustard-long": "Mustard long-sleeve",
+              "striped-tee": "Striped tee",
+              "floral-blouse": "Floral blouse",
+              "denim-jacket": "Denim jacket", "cardigan": "Cardigan",
+              "evadn-jersey": "EVADN jersey",
+              "flannel-shirt": "Flannel shirt",
+              "cheer": "Cheer top",
+              "beach": "Beach shirt", "mechanic": "Mechanic shirt",
+              "racer": "Racer jacket", "hoodie": "Hoodie",
+              "singlet": "Singlet over tee", "dress": "Dress"}
+# 1.1.27: NO SHORTS in her look at all (Josh). Bottoms are jeans /
+# pants / leggings / skirts / overalls only; skirt is just a skirt.
+BOTTOM_KEYS = ["jeans", "pants", "leggings",
+               "skirt", "long-skirt", "overalls"]
+BOTTOM_LABELS = {"jeans": "Jeans", "pants": "Pants",
+                 "leggings": "Leggings",
+                 "skirt": "Pink cheer skirt",
+                 "long-skirt": "Long skirt",
+                 "overalls": "Overalls bottom"}
+# 1.1.17 accessory slots, drawn as clean vector shapes over the combo frame
+SHOE_KEYS = ["as-is", "sneakers", "boots", "sandals", "cheer-shoes"]
+SHOE_LABELS = {"as-is": "Shoes: as-is", "sneakers": "Sneakers",
+               "boots": "Boots", "sandals": "Sandals",
+               "cheer-shoes": "Cheer shoes"}
+SOCK_KEYS = ["none", "white", "striped"]
+SOCK_LABELS = {"none": "Socks: none", "white": "White socks",
+               "striped": "Striped socks"}
+HAT_KEYS = ["as-is", "bow", "cap", "sunhat"]
+HAT_LABELS = {"as-is": "Hat: as-is", "bow": "Big bow", "cap": "Cap",
+              "sunhat": "Sun hat"}
+PROP_KEYS = ["as-is", "pompoms", "spanner", "flag", "beachball"]
+PROP_LABELS = {"as-is": "Prop: as-is", "pompoms": "Pom-poms",
+               "spanner": "Spanner", "flag": "Chequered flag",
+               "beachball": "Beach ball"}
+ACCESSORY_COLOURS = [("Green", "#1db954"), ("Red", "#e03131"),
+                     ("Blue", "#1971c2"), ("Pink", "#e64980"),
+                     ("Purple", "#7048e8"), ("Orange", "#f76707"),
+                     ("Black", "#212529"), ("White", "#f8f9fa"),
+                     ("Yellow", "#fab005"), ("Teal", "#0ca678")]
+CUSTOM_CFG = os.path.expanduser("~/.config/evadn-sammy-custom.json")
+CUSTOM_IMG_DIR = os.path.expanduser("~/.config/evadn-sammy-custom-img")
+CUSTOM_SLOTS = ["top", "bottom", "shoes", "hat"]
+CUSTOM_BASES = {"top": ["tee", "long-sleeve", "singlet", "hoodie", "dress"],
+                "bottom": ["pants", "skirt", "leggings"],
+                "shoes": ["sneakers", "boots"],
+                "hat": ["cap", "bow", "sunhat"]}
+CUSTOM_PATTERNS = ["plain", "stripes", "stars", "hearts", "chequered", "camo"]
+# 1.1.19 clothes sizes: HORIZONTAL and VERTICAL sliders 50%-150% for
+# top and bottom, scaling the GARMENT LAYER ONLY. Her body, head, arms
+# and legs are drawn unscaled underneath, so she never gets fat.
+# 1.1.26: minimum coverage - sliders stop at 88% so a garment
+# always fully covers torso/hips over the skin-only base body.
+SIZE_MIN, SIZE_MAX = 88, 150
+def clamp_size(v):
+    try:
+        return max(SIZE_MIN, min(SIZE_MAX, int(round(float(v)))))
+    except Exception:
+        return 100
+def size_name(pct):
+    pct = clamp_size(pct)
+    for limit, name in ((60, "XS"), (80, "S"), (105, "M"), (125, "L"),
+                        (140, "XL")):
+        if pct < limit:
+            return name
+    return "XXL"
+def size_label(pct):
+    return "%d%% (%s)" % (clamp_size(pct), size_name(pct))
+def hv_label(h, v):
+    return "H " + str(clamp_size(h)) + "% / V " + str(clamp_size(v)) + "%"
+# Garment layer crop boxes in 360x528 frame coords (extracted by
+# diffing outfit combos; base-body.png is her unscaled body underlayer)
+# 1.1.26: opaque garment layers (garment-layers-v3), same crop
+# boxes as custom garments; base-body.png core is shaded SKIN
+# (1.1.27: was transparent, so dark wallpaper read as a black tee +
+# black shorts around custom clothes - Josh. Never again.)
+GARMENT_BOX = {**{"top-" + k: [80, 88, 282, 276] for k in TOP_KEYS},
+               **{"bottom-" + k: [95, 242, 272, 486] for k in BOTTOM_KEYS}}
+# 1.1.24: custom clothes are recoloured/patterned/printed versions of
+# the ACTUAL garment shape (full torso/hip layers extracted from combo
+# frames, custom-garment-*.png), composited over the base body. The
+# old garment is never drawn. No vector panels.
+CUSTOM_GARMENT_BOX = {"top": [80, 88, 282, 276], "bottom": [95, 242, 272, 486]}
+CUSTOM_BASE_KEY = {"top": {"tee": "normal", "long-sleeve": "mechanic",
+                           "singlet": "singlet", "hoodie": "hoodie",
+                           "dress": "normal"},
+                   "bottom": {"pants": "pants",
+                              "skirt": "skirt", "leggings": "leggings"}}
+def load_custom_items():
+    try:
+        items = json.load(open(CUSTOM_CFG))
+        if not isinstance(items, list):
+            return []
+        for it in items:  # 1.1.27: shorts removed from her look
+            if isinstance(it, dict) and it.get("base") == "shorts":
+                it["base"] = "pants"
+        return items
+    except Exception:
+        return []
+def save_custom_items(items):
+    os.makedirs(os.path.dirname(CUSTOM_CFG), exist_ok=True)
+    tmp = CUSTOM_CFG + ".tmp"
+    json.dump(items, open(tmp, "w"))
+    os.replace(tmp, CUSTOM_CFG)
+def hex_rgb(h):
+    h = str(h).lstrip("#")
+    try:
+        return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+    except Exception:
+        return (0.1, 0.72, 0.33)
+# Mode presets just set top+bottom together.
+PRESETS = {"normal": ("normal", "jeans"),
+           "cheerleader": ("cheer", "skirt"),
+           "beach": ("beach", "long-skirt"),
+           "mechanic": ("mechanic", "overalls"),
+           "racer": ("racer", "jeans")}
+# pre-1.1.27 saved shorts outfits/modes migrate to non-shorts
+LEGACY_MODES = {"normal-shorts": "normal", "beach-shorts": "beach",
+                "mechanic-shorts": "mechanic", "racer-shorts": "racer"}
+TOP_MODE = {"normal": "normal", "cheer": "cheerleader", "beach": "beach",
+            "mechanic": "mechanic", "racer": "racer", "hoodie": "normal",
+            "singlet": "normal", "dress": "beach",
+            "yellow-tee": "normal", "mustard-long": "normal",
+            "striped-tee": "normal", "floral-blouse": "normal",
+            "denim-jacket": "normal", "cardigan": "normal",
+            "evadn-jersey": "normal", "flannel-shirt": "normal"}
+def normalize_wardrobe(raw):
+    w = {"top": "normal", "bottom": "jeans", "shoes": "as-is",
+         "socks": "none", "hat": "as-is", "prop": "as-is",
+         "colour": "#1db954", "custom": {},
+         "top_h": 100, "top_v": 100, "bottom_h": 100, "bottom_v": 100}
+    if isinstance(raw, dict):
+        if raw.get("bottom") in ("denim-shorts", "black-shorts"):
+            raw = dict(raw); raw["bottom"] = "jeans"  # 1.1.27 no shorts
+        if raw.get("top") in TOP_KEYS and raw.get("bottom") in BOTTOM_KEYS:
+            w["top"], w["bottom"] = raw["top"], raw["bottom"]
+        elif raw.get("top") in PRESETS:  # migrate pre-1.1.16 outfit name
+            w["top"], w["bottom"] = PRESETS[raw["top"]]
+        elif raw.get("top") in LEGACY_MODES:
+            w["top"], w["bottom"] = PRESETS[LEGACY_MODES[raw["top"]]]
+        for key, opts in (("shoes", SHOE_KEYS), ("socks", SOCK_KEYS),
+                          ("hat", HAT_KEYS), ("prop", PROP_KEYS)):
+            if raw.get(key) in opts:
+                w[key] = raw[key]
+        c = str(raw.get("colour", ""))
+        if len(c) == 7 and c[0] == "#":
+            try:
+                int(c[1:], 16); w["colour"] = c.lower()
+            except ValueError:
+                pass
+        if isinstance(raw.get("custom"), dict):
+            w["custom"] = {k: v for k, v in raw["custom"].items()
+                           if k in CUSTOM_SLOTS and isinstance(v, str)}
+        # migrate 1.1.18 single size -> H and V
+        for slot in ("top", "bottom"):
+            old = clamp_size(raw.get(slot + "_size", 100))
+            w[slot + "_h"] = clamp_size(raw.get(slot + "_h", old))
+            w[slot + "_v"] = clamp_size(raw.get(slot + "_v", old))
+    return w
+def read_wardrobe():
+    try:
+        return normalize_wardrobe(json.load(open(WARD_CFG)))
+    except Exception:
+        return normalize_wardrobe(None)
+def write_wardrobe(w):
+    w = normalize_wardrobe(w)
+    os.makedirs(os.path.dirname(WARD_CFG), exist_ok=True)
+    tmp = WARD_CFG + ".tmp"
+    json.dump(w, open(tmp, "w"))
+    os.replace(tmp, WARD_CFG)
+    return w
+# 1.1.30: phone <-> computer outfit sync (sammy-sync worker).
+# Pairing code Josh enters on both; outfit state only, no private data.
+SYNC_CFG = os.path.expanduser("~/.config/evadn-sammy-sync.json")
+SYNC_URL = "https://sammy-sync.vapestationnz.workers.dev/state"
+def read_sync_cfg():
+    try:
+        c = json.load(open(SYNC_CFG))
+        if isinstance(c, dict): return c
+    except Exception: pass
+    return {}
+def write_sync_cfg(c):
+    os.makedirs(os.path.dirname(SYNC_CFG), exist_ok=True)
+    tmp = SYNC_CFG + ".tmp"; json.dump(c, open(tmp, "w")); os.replace(tmp, SYNC_CFG)
+def sync_code():
+    c = read_sync_cfg(); code = str(c.get("code", "")).upper()
+    if len(code) != 6:
+        code = "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(6))
+        c["code"] = code; write_sync_cfg(c)
+    return code
+def sync_http(method, code, state=None):
+    url = SYNC_URL + "?code=" + urllib.parse.quote(code)
+    data = json.dumps({"state": state}).encode() if state is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+        headers={"Content-Type": "application/json", "User-Agent": "ANONYMOUS-Sammy/1.1.30"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode())
+H, W = 360, 330  # 1.1.20 big pet; window H+40 fits full frame
+WALK, WAVE, SIT, IDLE = [0, 1, 2, 3], [4, 5], 6, 7
+MODES = ["normal", "cheerleader", "beach", "mechanic", "racer"]
+LABELS = {"normal": "Normal", "cheerleader": "Cheerleader", "beach": "Beach",
+          "mechanic": "Mechanic", "racer": "Racer"}
+LINES = {
+ "normal": ["Hey Babe!", "Click me to chat", "Need a hand?", "ANONYMOUS mint as"],
+ "cheerleader": ["You got this Babe!", "Go go go!", "ANONYMOUS! ANONYMOUS!",
+                 "Mint as, Babe!", "Woohoo!", "Best mechanic ever!", "Gimme an A!"],
+ "beach": ["Beach day, Babe!", "Sunscreen on!", "Catch the ball!",
+           "Mint weather!", "Sandcastle time"],
+ "mechanic": ["Spanners out, Babe", "That bolt's coming off", "VY mint as",
+              "Torque it up!", "Garage time"],
+ "racer": ["Green flag, Babe!", "Send it!", "EVADN for the win",
+           "Chequered flag!", "Full send!"]}
+
+MOVES = [("cartwheel", "Cartwheel"), ("starjumps", "Star jumps"),
+         ("spin", "Spin"), ("jump", "Jump"), ("wave", "Wave"),
+         ("dance", "Dance"), ("bow", "Bow"), ("pomshake", "Pom-pom shake")]
+MOVE_TICKS = {"cartwheel": 36, "starjumps": 135, "spin": 90, "jump": 68,
+              "wave": 120, "dance": 180, "bow": 105, "pomshake": 120}
+MOVE_LINES = {"cartwheel": "Cartwheel, Babe!", "starjumps": "Star jumps!",
+              "spin": "Spinning!", "jump": "Boing!", "wave": "Hey Babe!",
+              "dance": "Dance time!", "bow": "Thank you, Babe",
+              "pomshake": "Shake shake shake!"}
+
+def read_mode():
+    try:
+        m = open(MODE_CFG).read().strip().lower()
+        if m in LEGACY_MODES:
+            m = LEGACY_MODES[m]
+        if m in MODES:
+            return m
+    except OSError:
+        pass
+    if os.path.exists(CHEER_CFG):
+        return "cheerleader"
+    return "normal"
+
+def write_mode(m):
+    os.makedirs(os.path.dirname(MODE_CFG), exist_ok=True)
+    open(MODE_CFG, "w").write(m + "\n")
+    try:
+        if m == "cheerleader":
+            open(CHEER_CFG, "w").write("on\n")
+        elif os.path.exists(CHEER_CFG):
+            os.remove(CHEER_CFG)
+    except OSError:
+        pass
+
+class Pet(Gtk.Window):
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        self.set_decorated(False); self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual: self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self.on_draw)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK |
+                        Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.BUTTON1_MOTION_MASK |
+                        Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("button-press-event", self.on_press)
+        self.connect("button-release-event", self.on_release)
+        self.connect("motion-notify-event", self.on_motion)
+        # Drop an image file on her: instant clothing print (top slot)
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [],
+                           Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect("drag-data-received", self.on_drop)
+        def load(f):
+            if not f:
+                return None
+            try:
+                p = GdkPixbuf.Pixbuf.new_from_file(f)
+                s = min(2 * H / p.get_height(), 2 * W / p.get_width())
+                return p.scale_simple(max(1, int(p.get_width() * s)),
+                                      max(1, int(p.get_height() * s)),
+                                      GdkPixbuf.InterpType.BILINEAR)
+            except Exception as e:
+                log("frame load failed", f, e)
+                return None
+        self.mode_pix = {}
+        for m, paths in MODE_PATHS.items():
+            got = [p for p in (load(f) for f in paths) if p]
+            if got:
+                self.mode_pix[m] = got
+        self.combo_pix = {}
+        for top in TOP_KEYS:
+            for bottom in BOTTOM_KEYS:
+                got = [q for q in (load(_find("combo-%s-%s-%d.png" % (top, bottom, i)))
+                                   for i in (0, 1)) if q]
+                if got:
+                    self.combo_pix[(top, bottom)] = got
+        # 1.1.19 garment-only layers + unscaled body underlayer (raw
+        # 360x528 coords; drawn scaled to the 300x440 canvas)
+        def load_raw(f):
+            if not f:
+                return None
+            try:
+                return GdkPixbuf.Pixbuf.new_from_file(f)
+            except Exception as e:
+                log("garment load failed", f, e)
+                return None
+        self.base_body_pix = load_raw(_find("base-body.png"))
+        self.garment_pix = {}
+        for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS)):
+            for key in keys:
+                q = load_raw(_find("garment-%s-%s.png" % (slot, key)))
+                if q:
+                    self.garment_pix[(slot, key)] = q
+        self.custom_garment_pix = {}
+        for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS)):
+            for key in keys:
+                q = load_raw(_find("custom-garment-%s-%s.png" % (slot, key)))
+                if q:
+                    self.custom_garment_pix[(slot, key)] = q
+        self._recolour_cache = {}
+        self._skin_overlay_pix = None
+        self.cartwheel_pix = [q for q in (load(_find("cartwheel%d.png" % i))
+                                          for i in range(6)) if q]
+        # 1.1.19: side-profile walk cycle per outfit top (facing left)
+        self.walk_pix = {}
+        for top in TOP_KEYS:
+            got = [q for q in (load(_find("walk-%s-%d.png" % (top, i)))
+                               for i in range(4)) if q]
+            if len(got) == 4:
+                self.walk_pix[top] = got
+        raw = [load(f) for f in FRAMES]
+        fallback = next((p for p in raw if p), None)
+        if fallback is None and self.mode_pix:
+            fallback = next(iter(self.mode_pix.values()))[0]
+        self.pix = [p or fallback for p in raw]
+        if fallback is None:
+            log("WARNING: no Sammy frames found in", DIRS, "- placeholder mode")
+        self.set_size_request(W, H + 40)
+        disp = Gdk.Display.get_default()
+        mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        geo = mon.get_geometry()
+        self.sw, self.sh = geo.width, geo.height
+        self.x = random.randint(80, max(120, self.sw - 300))
+        self.y = self.sh - H - 88
+        try:
+            px, py = open(POS_CFG).read().split()
+            self.x = min(max(0, int(px)), max(0, self.sw - W))
+            self.y = min(max(0, int(py)), max(0, self.sh - H - 40))
+        except Exception:
+            pass
+        self.dir = 1; self.t = 0
+        self.msg = ""; self.msg_until = 0; self.confetti = []
+        self._mode_file_seen = read_mode()
+        ward0 = read_wardrobe()
+        # wardrobe file wins; a fresh install (default) follows mode preset
+        if ward0 == {"top": "normal", "bottom": "jeans"} and \
+                self._mode_file_seen in PRESETS:
+            ward0 = {"top": PRESETS[self._mode_file_seen][0],
+                     "bottom": PRESETS[self._mode_file_seen][1]}
+        self.top, self.bottom = ward0["top"], ward0["bottom"]
+        self.shoes, self.socks = ward0["shoes"], ward0["socks"]
+        self.hat, self.prop = ward0["hat"], ward0["prop"]
+        self.colour = ward0["colour"]
+        self.top_h, self.top_v = ward0["top_h"], ward0["top_v"]
+        self.bottom_h, self.bottom_v = ward0["bottom_h"], ward0["bottom_v"]
+        self.custom_applied = dict(ward0["custom"])
+        self.custom_items = load_custom_items()
+        self._custom_img_cache = {}
+        self.mode = TOP_MODE[self.top]
+        self.state = "cheer" if self.mode == "cheerleader" else "walk"
+        self.state_until = random.randint(360, 780)
+        self.dragging = False; self.press = None; self.drag_off = (0, 0)
+        self.move_name = None; self.move_start = 0; self.move_queue = []
+        self.ward = write_wardrobe(self.wardrobe_state())
+        if self.mode != "normal":
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        self.move(self.x, self.y)
+        self._sync_rev = int(read_sync_cfg().get("rev", 0) or 0)
+        self._sync_applying = False
+        GLib.timeout_add(33, self.tick)  # ~30fps
+        GLib.timeout_add_seconds(5, self.sync_poll)
+        GLib.timeout_add_seconds(15, self.sync_poll_loop)
+
+    def say(self, msg):
+        self.msg = msg; self.msg_until = self.t + 150
+
+    def burst(self):
+        cols = [(0.1, 0.85, 0.35), (1, 1, 1), (1, 0.85, 0.1),
+                (0.2, 0.7, 1), (1, 0.4, 0.7)]
+        for _ in range(70):
+            self.confetti.append([W / 2 + random.uniform(-30, 30), 70.0,
+                random.uniform(-2.1, 2.1), random.uniform(-3.7, -1.0),
+                random.choice(cols), random.uniform(2.5, 5),
+                self.t + random.randint(68, 128)])
+
+    def set_state(self, state, ticks=None):
+        self.state = state
+        self.state_until = self.t + (int(ticks * 1.5) if ticks else random.randint(240, 510))
+        if state in ("wave", "cheer"):
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        elif state == "sit":
+            self.say(random.choice(["Taking five", "Comfy here", "Click me to chat"]))
+
+    def wardrobe_state(self):
+        return {"top": self.top, "bottom": self.bottom, "shoes": self.shoes,
+                "socks": self.socks, "hat": self.hat, "prop": self.prop,
+                "colour": self.colour, "custom": dict(self.custom_applied),
+                "top_h": self.top_h, "top_v": self.top_v,
+                "bottom_h": self.bottom_h, "bottom_v": self.bottom_v}
+
+    def sync_state(self, rev):
+        custom_colour = ""
+        name = self.custom_applied.get("top")
+        for it in self.custom_items:
+            if it.get("name") == name:
+                custom_colour = str(it.get("colour", ""))
+        return {"top": self.top, "bottom": self.bottom, "mode": self.mode,
+                "colour": self.colour, "customColour": custom_colour,
+                "rev": rev, "by": "computer"}
+    def sync_push(self):
+        if getattr(self, "_sync_applying", False): return
+        rev = int(time.time() * 1000); self._sync_rev = rev
+        c = read_sync_cfg(); c["rev"] = rev; write_sync_cfg(c)
+        state = self.sync_state(rev)
+        def go():
+            try: sync_http("PUT", sync_code(), state)
+            except Exception as e: log("sync push failed", e)
+        threading.Thread(target=go, daemon=True).start()
+    def sync_poll_loop(self):
+        self.sync_poll(); return True
+    def sync_poll(self):
+        def go():
+            try:
+                r = sync_http("GET", sync_code())
+                st = r.get("state") if isinstance(r, dict) else None
+                if st and int(st.get("rev", 0)) > getattr(self, "_sync_rev", 0):
+                    GLib.idle_add(self.sync_apply, st)
+            except Exception as e: log("sync poll failed", e)
+        threading.Thread(target=go, daemon=True).start()
+        return False
+    def sync_apply(self, st):
+        self._sync_applying = True
+        try:
+            if st.get("top") in TOP_KEYS: self.top = st["top"]
+            if st.get("bottom") in BOTTOM_KEYS: self.bottom = st["bottom"]
+            if str(st.get("colour", "")).startswith("#"): self.colour = st["colour"].lower()
+            cc = str(st.get("customColour", ""))
+            if cc.startswith("#") and len(cc) == 7:
+                item = {"name": "Phone colour", "slot": "top", "base": "tee",
+                        "pattern": "plain", "colour": cc.lower(), "text": "",
+                        "size_h": 100, "size_v": 100}
+                self.custom_items = [i for i in self.custom_items if i.get("name") != "Phone colour"] + [item]
+                save_custom_items(self.custom_items)
+                self.custom_applied["top"] = "Phone colour"
+            elif cc == "":
+                if self.custom_applied.get("top") == "Phone colour":
+                    self.custom_applied.pop("top", None)
+            self.mode = TOP_MODE[self.top]
+            self._sync_rev = int(st.get("rev", 0))
+            c = read_sync_cfg(); c["rev"] = self._sync_rev; write_sync_cfg(c)
+            self.ward = write_wardrobe(self.wardrobe_state())
+            self.queue_draw(); self.say("Synced from your phone, Babe!")
+            self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+        finally:
+            self._sync_applying = False
+        return False
+    def sync_dialog(self):
+        dlg = Gtk.Dialog(title="Phone sync", transient_for=None, flags=0)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save code", Gtk.ResponseType.OK)
+        box = dlg.get_content_area(); box.set_spacing(8)
+        lab = Gtk.Label(label="Pairing code (same code in the phone app):")
+        box.add(lab)
+        entry = Gtk.Entry(); entry.set_text(sync_code()); entry.set_max_length(6)
+        box.add(entry); dlg.show_all()
+        if dlg.run() == Gtk.ResponseType.OK:
+            code = entry.get_text().strip().upper()
+            if len(code) == 6 and code.isalnum():
+                c = read_sync_cfg(); c["code"] = code; c["rev"] = 0; write_sync_cfg(c)
+                self._sync_rev = 0; self.sync_push(); self.sync_poll()
+                self.say("Sync code %s, Babe!" % code)
+        dlg.destroy()
+    def slot_sizes(self, slot):
+        """(horizontal %, vertical %) garment scale for a slot."""
+        if slot == "top":
+            return self.top_h, self.top_v
+        return self.bottom_h, self.bottom_v
+
+    def set_size(self, slot, axis, pct, announce=False):
+        """H/V garment slider; live redraw, persists, and an applied
+        custom garment in that slot keeps the sizes saved on it."""
+        if slot not in ("top", "bottom") or axis not in ("h", "v"):
+            return
+        setattr(self, "%s_%s" % (slot, axis), clamp_size(pct))
+        name = self.custom_applied.get(slot)
+        if name:
+            for item in self.custom_items:
+                if item.get("name") == name and item.get("slot") == slot:
+                    item["size_" + axis] = clamp_size(pct)
+            save_custom_items(self.custom_items)
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        if announce:
+            self.say("%s clothes %s, Babe!" % (
+                slot.title(), hv_label(*self.slot_sizes(slot))))
+
+    def set_mode(self, m):
+        if m not in PRESETS:
+            return
+        self.top, self.bottom = PRESETS[m]
+        # 1.1.21: a mode preset replaces custom top/bottom outright
+        self.custom_applied.pop("top", None)
+        self.custom_applied.pop("bottom", None)
+        self.mode = TOP_MODE[self.top]
+        write_mode(m); self._mode_file_seen = m
+        self.ward = write_wardrobe(self.wardrobe_state()); self.sync_push()
+        self.queue_draw()
+        self.set_state("cheer" if m == "cheerleader" else "wave", 300)
+        self.say("%s mode, Babe!" % LABELS[m])
+        if m == "cheerleader": self.burst()
+
+    def do_move(self, name):
+        self.move_queue = []
+        self.start_move(name)
+
+    def do_all_moves(self):
+        self.move_queue = [m for m, _ in MOVES]
+        self.say("DO ALL MOVES, Babe!")
+        self.start_move(self.move_queue.pop(0))
+
+    def start_move(self, name):
+        self.move_name = name; self.move_start = self.t
+        self.state = "wave"; self.state_until = self.t + MOVE_TICKS[name] + 45
+        self.say(MOVE_LINES[name])
+        if name in ("pomshake", "dance") or self.mode == "cheerleader":
+            self.burst()
+
+    def move_transform(self):
+        """Return (bob, tilt, scale_x, scale_y) for current move."""
+        if not self.move_name:
+            return None
+        p = (self.t - self.move_start) / MOVE_TICKS[self.move_name]
+        if p >= 1:
+            return None
+        m = self.move_name
+        if m == "cartwheel":
+            return 0, 0, 1, 1  # sequential pose frames, no flat spin
+        if m == "starjumps":
+            return int(abs(math.sin(p * math.pi * 4)) * 34), math.sin(p * math.pi * 8) * 0.12, 1 + abs(math.sin(p * math.pi * 4)) * 0.15, 1
+        if m == "spin":
+            return int(abs(math.sin(p * math.pi * 2)) * 10), 0, math.cos(p * 4 * math.pi), 1
+        if m == "jump":
+            return int(math.sin(p * math.pi) * 70), math.sin(p * math.pi) * 0.08, 1, 1 + math.sin(p * math.pi) * 0.05
+        if m == "wave":
+            return int(abs(math.sin(p * math.pi * 3)) * 6), math.sin(p * math.pi * 6) * 0.14, 1, 1
+        if m == "dance":
+            return int(abs(math.sin(p * math.pi * 6)) * 22), math.sin(p * math.pi * 6) * 0.18, 1, 1
+        if m == "bow":
+            d = math.sin(p * math.pi)
+            return -int(d * 6), d * 0.35, 1, 1 - d * 0.18
+        if m == "pomshake":
+            return int(abs(math.sin(p * math.pi * 10)) * 16), math.sin(p * math.pi * 20) * 0.16, 1, 1
+        return None
+
+    def frame_pix(self):
+        if self.move_name == "cartwheel" and self.cartwheel_pix:
+            p = (self.t - self.move_start) / MOVE_TICKS["cartwheel"]
+            idx = min(len(self.cartwheel_pix) - 1,
+                      int(p * len(self.cartwheel_pix)))
+            return self.cartwheel_pix[idx]
+        if self.state == "walk" and self.top in self.walk_pix:
+            # 4-phase profile cycle, 5 ticks/phase at 30fps = 0.67s/stride
+            return self.walk_pix[self.top][(self.t // 5) % 4]
+        combo = self.combo_pix.get((self.top, self.bottom))
+        if combo:
+            return combo[0]
+        if self.mode in self.mode_pix:
+            frames = self.mode_pix[self.mode]
+            if self.state == "sit":
+                return frames[0]
+            return frames[(self.t // 11) % len(frames)]
+        if self.state == "walk":
+            return self.pix[WALK[(self.t // 6) % 4]]
+        if self.state == "wave":
+            return self.pix[WAVE[(self.t // 5) % 2]]
+        if self.state == "sit":
+            return self.pix[SIT]
+        return self.pix[IDLE]
+
+    def preview_frame(self):
+        combo = self.combo_pix.get((self.top, self.bottom))
+        return combo[0] if combo else self.frame_pix()
+
+    def set_ward(self, key, value):
+        # Every slot is independent: changing one keeps all the others.
+        slots = {"top": (TOP_KEYS, TOP_LABELS), "bottom": (BOTTOM_KEYS, BOTTOM_LABELS),
+                 "shoes": (SHOE_KEYS, SHOE_LABELS), "socks": (SOCK_KEYS, SOCK_LABELS),
+                 "hat": (HAT_KEYS, HAT_LABELS), "prop": (PROP_KEYS, PROP_LABELS)}
+        if key == "colour":
+            self.colour = value; label = "Accessory colour"
+        elif key in slots and value in slots[key][0]:
+            setattr(self, key, value)
+            label = slots[key][1][value]
+            if key in CUSTOM_SLOTS:
+                self.custom_applied.pop(key, None)
+        else:
+            return
+        self.mode = TOP_MODE[self.top]
+        self.ward = write_wardrobe(self.wardrobe_state()); self.sync_push()
+        self.queue_draw()
+        self.say("%s, Babe!" % label)
+        self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+        if self.mode == "cheerleader": self.burst()
+
+    def apply_custom(self, item):
+        self.custom_applied[item["slot"]] = item["name"]
+        if item["slot"] in ("top", "bottom"):
+            old = clamp_size(item.get("size", 100))
+            setattr(self, item["slot"] + "_h",
+                    clamp_size(item.get("size_h", old)))
+            setattr(self, item["slot"] + "_v",
+                    clamp_size(item.get("size_v", old)))
+        self.ward = write_wardrobe(self.wardrobe_state()); self.sync_push()
+        self.queue_draw()
+        self.say("%s on, Babe!" % item["name"])
+        self.set_state("wave", 90)
+
+    def delete_custom(self, item):
+        self.custom_items = [i for i in self.custom_items
+                             if i.get("name") != item["name"]]
+        save_custom_items(self.custom_items)
+        for slot, name in list(self.custom_applied.items()):
+            if name == item["name"]:
+                del self.custom_applied[slot]
+        self.ward = write_wardrobe(self.wardrobe_state())
+        self.queue_draw()
+        self.say("Deleted %s" % item["name"])
+
+    def reset_outfit(self):
+        preset = [m for m, tb in PRESETS.items() if tb[0] == self.top][0]
+        self.set_mode(preset)
+
+    def on_draw(self, w, cr):
+        cr.set_source_rgba(0, 0, 0, 0); cr.set_operator(1); cr.paint()
+        cr.set_operator(2)
+        p = self.frame_pix()
+        if self.mode == "cheerleader" and self.state == "cheer":
+            bob = int(abs(math.sin(self.t / 3.3)) * 14)
+            tilt = math.sin(self.t / 5.2) * 0.05
+        elif self.top == "racer":
+            bob = int(abs(math.sin(self.t / 2.7)) * 8); tilt = math.sin(self.t / 4.5) * 0.04
+        elif self.top == "beach":
+            bob = int(abs(math.sin(self.t / 4.8)) * 6); tilt = math.sin(self.t / 7.5) * 0.03
+        elif self.top == "mechanic":
+            bob = int(abs(math.sin(self.t / 4.2)) * 4); tilt = math.sin(self.t / 9.0) * 0.02
+        elif self.state == "walk":
+            # bob peaks on passing poses (phases 1 and 3), slight lean
+            bob = abs(math.sin(self.t * math.pi / 10.0)) * 3.0
+            tilt = -0.02 * self.dir
+        else:
+            # idle breathing + gentle sway
+            bob = math.sin(self.t / 14.0) * 1.6
+            tilt = math.sin(self.t / 11.0) * 0.012
+        mt = self.move_transform()
+        sx = sy = 1
+        if mt:
+            bob, tilt, sx, sy = mt
+        if p is None:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(20, 60, W - 40, 90); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(20)
+            cr.move_to(38, 100); cr.show_text("Virtual Sammy")
+            cr.set_font_size(13); cr.move_to(38, 126)
+            cr.show_text("frames missing - run Update")
+            self._draw_bubble(cr)
+            return False
+        # soft shadow under her feet (shrinks/fades as she rises)
+        lift = max(0.0, bob)
+        for i, (rw, al) in enumerate(((58, 0.10), (46, 0.14), (34, 0.18))):
+            cr.save(); cr.translate(W / 2, 40 + H - 4)
+            cr.scale(1, 0.16)
+            cr.set_source_rgba(0, 0, 0, al * max(0.35, 1 - lift / 90.0))
+            cr.arc(0, 0, rw * max(0.55, 1 - lift / 160.0), 0, 2 * math.pi)
+            cr.fill(); cr.restore()
+        breathe = 1 + 0.008 * math.sin(self.t / 14.0) \
+            if self.state in ("idle", "sit", "wave") and not mt else 1
+        cr.save(); cr.translate(W / 2, 40 + H - bob); cr.rotate(tilt)
+        cr.scale(sx if abs(sx) > 0.08 else 0.08, sy * breathe)
+        if self.state == "walk" and self.dir > 0:
+            cr.scale(-1, 1)  # walk frames face left; flip for rightward
+        # draw in 300x440 combo-canvas coords (frame scaled to height H)
+        k = H / 440.0  # 1.1.20: was pixbuf height (2x supersample) = top half clipped
+        cr.scale(k, k); cr.translate(-150, -440)
+        if self.move_name == "cartwheel" and self.cartwheel_pix:
+            sc = 440.0 / p.get_height()
+            cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+            cr.scale(sc, sc)
+            Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+            cr.restore()
+        else:
+            custom = applied_custom(self); layered = False
+            # other slot resized by H/V sliders needs the garment-layer
+            # route; otherwise custom clothes erase+replace their slot
+            # over the perfect combo frame (other slot untouched).
+            other_resized = \
+                ("top" in custom and (self.bottom_h, self.bottom_v) != (100, 100)) or \
+                ("bottom" in custom and (self.top_h, self.top_v) != (100, 100)) or \
+                ("top" not in custom and "bottom" not in custom and
+                 (self.top_h, self.top_v, self.bottom_h,
+                  self.bottom_v) != (100, 100, 100, 100))
+            if False:
+                pass
+            elif self.state != "walk" and self.base_body_pix and \
+                    (custom or (self.top_h, self.top_v, self.bottom_h,
+                     self.bottom_v) != (100, 100, 100, 100)) and \
+                    ("top", self.top) in self.garment_pix and \
+                    ("bottom", self.bottom) in self.garment_pix:
+                # layered: replaced garment never drawn at all
+                draw_layered_outfit(cr, self, custom,
+                                    self.top_h, self.top_v,
+                                    self.bottom_h, self.bottom_v)
+                layered = True
+            else:
+                # walk/cartwheel/fallback: frame unscaled, never fattened
+                sc = 440.0 / p.get_height()
+                cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+                cr.scale(sc, sc)
+                Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+                cr.restore()
+            if self.state != "walk" and not layered:
+                # accessories only here; layered route already drew them
+                # (and custom clothes must never stack over the combo)
+                draw_wardrobe_layers(cr, self)
+                # blink: brief eyelid lines every ~4s in front-facing states
+                if self.state in ("idle", "sit", "wave") and \
+                        (self.t % 127) in (0, 1, 2, 3):
+                    cr.set_source_rgba(0.98, 0.80, 0.68, 0.95)
+                    for ex in (139, 159):
+                        cr.save(); cr.translate(ex, 47); cr.scale(1, 0.38)
+                        cr.arc(0, 0, 6, 0, 2 * math.pi); cr.fill(); cr.restore()
+                    cr.set_source_rgba(0.25, 0.18, 0.12, 0.9)
+                    cr.set_line_width(1.6)
+                    for ex in (139, 159):
+                        cr.move_to(ex - 5, 47); cr.line_to(ex + 5, 47); cr.stroke()
+        cr.restore()
+        for c in self.confetti:
+            cr.set_source_rgb(*c[4]); cr.rectangle(c[0], c[1], c[5], c[5] * 0.6); cr.fill()
+        self._draw_bubble(cr)
+        return False
+
+    def _draw_bubble(self, cr):
+        if self.msg and self.t < self.msg_until:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(4, 4, W - 8, 30); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(14)
+            tw = cr.text_extents(self.msg).width
+            if tw > W - 16:
+                cr.set_font_size(14 * (W - 16) / tw)
+                tw = cr.text_extents(self.msg).width
+            cr.move_to(max(8, (W - tw) / 2), 24); cr.show_text(self.msg)
+
+    def tick(self):
+        try:
+            return self._tick()
+        except Exception:
+            log("tick error:\n" + traceback.format_exc())
+            return True
+
+    def _tick(self):
+        self.t += 1
+        now = read_mode()
+        if now != self._mode_file_seen:
+            self._mode_file_seen = now
+            if now in PRESETS:
+                self.top, self.bottom = PRESETS[now]
+                self.mode = TOP_MODE[self.top]
+                self.ward = write_wardrobe(self.wardrobe_state())
+                self.queue_draw()
+                self.set_state("cheer" if now == "cheerleader" else "wave", 300)
+        if self.move_name == "cartwheel" and not self.dragging:
+            # travel sideways through the cartwheel, land further along
+            if self.x > self.sw - W - 90: self.dir = -1
+            if self.x < 90: self.dir = 1
+            self.x = min(max(0, self.x + self.dir * 2.7), max(0, self.sw - W))
+            self.move(self.x, self.y)
+        if self.move_name and self.t - self.move_start >= MOVE_TICKS[self.move_name]:
+            self.move_name = None
+            if self.move_queue:
+                self.start_move(self.move_queue.pop(0))
+            else:
+                self.set_state("wave", 90)
+        if not self.dragging and not self.move_name:
+            if self.t >= self.state_until:
+                if self.mode == "cheerleader":
+                    nxt = random.choice(["cheer", "cheer", "walk", "wave", "sit"])
+                else:
+                    nxt = {"walk": random.choice(["wave", "sit", "idle", "walk"]),
+                           "wave": "walk", "sit": "walk", "idle": "walk",
+                           "cheer": "walk"}[self.state]
+                if nxt == "walk" and random.random() < 0.5:
+                    self.dir *= -1
+                self.set_state(nxt)
+            if self.state == "walk":
+                self.x += self.dir * 2.0
+                if self.x > self.sw - W - 8: self.dir = -1
+                if self.x < 8: self.dir = 1
+                self.move(self.x, self.y)
+        alive = []
+        for c in self.confetti:
+            c[0] += c[2]; c[1] += c[3]; c[3] += 0.10
+            if self.t < c[6] and c[1] < H + 40:
+                alive.append(c)
+        self.confetti = alive
+        if self.t % 300 == 0:
+            self.set_keep_above(True); self.present()
+        self.queue_draw(); return True
+
+    def on_drop(self, w, ctx, x, y, data, info, time_):
+        try:
+            uris = data.get_uris() or []
+            for uri in uris:
+                path = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+                if path and os.path.isfile(path):
+                    item = make_image_item(self, path, "top")
+                    if item:
+                        self.apply_custom(item)
+                        self.say("New print on, Babe!")
+                    break
+        except Exception:
+            log("drop failed:\n" + traceback.format_exc())
+        Gtk.drag_finish(ctx, True, False, time_)
+        return True
+
+    def talk(self):
+        subprocess.Popen(["evadn-browser", "https://muse.ai"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def save_pos(self):
+        os.makedirs(os.path.dirname(POS_CFG), exist_ok=True)
+        open(POS_CFG, "w").write("%d %d\n" % (self.x, self.y))
+
+    def on_press(self, w, ev):
+        if ev.button == 1:
+            self.press = (ev.x_root, ev.y_root)
+            self.drag_off = (ev.x_root - self.x, ev.y_root - self.y)
+            self.dragging = False
+        elif ev.button == 3:
+            self.show_menu(ev)
+        return True
+
+    def on_motion(self, w, ev):
+        if self.press is None or not (ev.state & Gdk.ModifierType.BUTTON1_MASK):
+            return False
+        if not self.dragging:
+            if abs(ev.x_root - self.press[0]) + abs(ev.y_root - self.press[1]) < 7:
+                return True
+            self.dragging = True
+            self.say("Wheee! Put me anywhere")
+        self.x = int(min(max(0, ev.x_root - self.drag_off[0]), max(0, self.sw - W)))
+        self.y = int(min(max(0, ev.y_root - self.drag_off[1]), max(0, self.sh - H - 40)))
+        self.move(self.x, self.y)
+        return True
+
+    def on_release(self, w, ev):
+        if ev.button != 1:
+            return True
+        was_drag = self.dragging
+        self.press = None; self.dragging = False
+        if was_drag:
+            self.save_pos()
+            self.set_state("wave", 120); self.say("Mint spot, Babe")
+        else:
+            self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+            self.talk()
+        return True
+
+    def turn_off(self):
+        try:
+            os.makedirs(os.path.expanduser("~/.config"), exist_ok=True)
+            open(os.path.expanduser("~/.config/evadn-sammy-pet-off"), "w").write("off\n")
+        except OSError:
+            pass
+        log("pet turned off from menu")
+        Gtk.main_quit()
+
+    def show_menu(self, ev):
+        menu = Gtk.Menu()
+        def add(label, fn, parent=menu):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", fn); parent.append(item); return item
+        add("Talk to Sammy", lambda *_: self.talk())
+        mode_item = Gtk.MenuItem(label="Mode: %s + %s" % (
+            TOP_LABELS[self.top], BOTTOM_LABELS[self.bottom]))
+        submenu = Gtk.Menu()
+        for m in MODES:
+            label = ("✓ " if m == self.mode else "   ") + LABELS[m]
+            add(label, (lambda mm: lambda *_: self.set_mode(mm))(m), submenu)
+        mode_item.set_submenu(submenu); menu.append(mode_item)
+        moves_item = Gtk.MenuItem(label="Moves")
+        moves_menu = Gtk.Menu()
+        for name, label in MOVES:
+            add(label, (lambda nn: lambda *_: self.do_move(nn))(name), moves_menu)
+        add("DO ALL MOVES", lambda *_: self.do_all_moves(), moves_menu)
+        moves_item.set_submenu(moves_menu); menu.append(moves_item)
+        ward_item = Gtk.MenuItem(label="Wardrobe (mix + match)")
+        ward_menu = Gtk.Menu()
+        def slot_menu(title, key, keys, labels, current):
+            item = Gtk.MenuItem(label="%s: %s" % (title, labels[current]))
+            sub = Gtk.Menu()
+            for v in keys:
+                lab = ("\u2713 " if v == current else "   ") + labels[v]
+                add(lab, (lambda kk, vv: lambda *_: self.set_ward(kk, vv))(key, v), sub)
+            item.set_submenu(sub); ward_menu.append(item)
+        slot_menu("Top", "top", TOP_KEYS, TOP_LABELS, self.top)
+        slot_menu("Bottom", "bottom", BOTTOM_KEYS, BOTTOM_LABELS, self.bottom)
+        slot_menu("Shoes", "shoes", SHOE_KEYS, SHOE_LABELS, self.shoes)
+        slot_menu("Socks", "socks", SOCK_KEYS, SOCK_LABELS, self.socks)
+        slot_menu("Hat/Bow", "hat", HAT_KEYS, HAT_LABELS, self.hat)
+        slot_menu("Prop", "prop", PROP_KEYS, PROP_LABELS, self.prop)
+        add("Clothes sizes H/V (sliders): top %s / bottom %s" % (
+            hv_label(self.top_h, self.top_v),
+            hv_label(self.bottom_h, self.bottom_v)),
+            lambda *_: open_size_sliders(self), ward_menu)
+        col_item = Gtk.MenuItem(label="Accessory colour")
+        col_menu = Gtk.Menu()
+        for name, hexv in ACCESSORY_COLOURS:
+            lab = ("\u2713 " if hexv == self.colour else "   ") + name
+            add(lab, (lambda hh: lambda *_: self.set_ward("colour", hh))(hexv), col_menu)
+        col_item.set_submenu(col_menu); ward_menu.append(col_item)
+        add("CREATE CLOTHES...", lambda *_: open_designer(self), ward_menu)
+        if self.custom_items:
+            my_item = Gtk.MenuItem(label="My Clothes")
+            my_menu = Gtk.Menu()
+            for it in self.custom_items:
+                lab = ("\u2713 " if self.custom_applied.get(it["slot"]) == it["name"]
+                       else "   ") + "%s (%s, %s)" % (
+                           it["name"], it["slot"],
+                           hv_label(it.get("size_h", it.get("size", 100)),
+                                    it.get("size_v", it.get("size", 100))))
+                add(lab, (lambda ii: lambda *_: self.apply_custom(ii))(it), my_menu)
+            del_item = Gtk.MenuItem(label="Delete custom...")
+            del_menu = Gtk.Menu()
+            for it in self.custom_items:
+                add(it["name"], (lambda ii: lambda *_: self.delete_custom(ii))(it), del_menu)
+            del_item.set_submenu(del_menu); my_menu.append(del_item)
+            my_item.set_submenu(my_menu); ward_menu.append(my_item)
+        add("Reset outfit", lambda *_: self.reset_outfit(), ward_menu)
+        ward_item.set_submenu(ward_menu); menu.append(ward_item)
+        add("Wave", lambda *_: self.set_state("wave", 90))
+        add("Sit down", lambda *_: self.set_state("sit", 400))
+        add("Go for a walk", lambda *_: self.set_state("walk", 400))
+        add("Phone sync code: %s" % sync_code(), lambda *_: self.sync_dialog())
+        add("Drag me: click + hold", lambda *_: self.say("Hold and drag me, Babe"))
+        add("Turn Sammy pet off", lambda *_: self.turn_off())
+        menu.show_all(); menu.popup_at_pointer(ev)
+
+# ===== 1.1.17: accessory layers + CREATE CLOTHES designer =====
+# All drawing in 300x440 combo-canvas coordinates (waist y=212, feet y~428,
+# head centre x=150). Vector shapes: clean at pet size, colour/pattern/text/
+# image-print all render the same in preview and on the pet.
+FEET_X = {"jeans": (128, 172), "pants": (124, 176), "leggings": (128, 172),
+          "skirt": (132, 168), "long-skirt": (124, 176),
+          "overalls": (124, 176)}
+
+def _shade(rgb, f):
+    return tuple(min(1.0, c * f) for c in rgb)
+
+def _garment_path(cr, slot, base):
+    """Silhouette path for a custom garment; returns (cx, cy, w, h) print box."""
+    cr.new_path()
+    if slot == "top":
+        if base == "singlet":
+            pts = [(104, 106), (130, 94), (170, 94), (196, 106), (192, 150),
+                   (198, 220), (102, 220), (108, 150)]
+        elif base == "dress":
+            pts = [(98, 104), (126, 92), (174, 92), (202, 104), (194, 150),
+                   (220, 312), (80, 312), (106, 150)]
+        elif base == "long-sleeve" or base == "hoodie":
+            pts = [(90, 110), (120, 94), (180, 94), (210, 110), (228, 204),
+                   (202, 212), (196, 162), (200, 224), (100, 224),
+                   (104, 162), (98, 212), (72, 204)]
+        else:  # tee
+            pts = [(92, 110), (122, 94), (178, 94), (208, 110), (230, 152),
+                   (198, 166), (202, 228), (98, 228), (102, 166), (66, 150)]
+        box = (150, 158, 76, 76)
+    elif slot == "bottom":
+        if base == "shorts":  # legacy, migrated to pants on load
+            pts = [(98, 204), (202, 204), (210, 302), (160, 302), (150, 250),
+                   (140, 302), (90, 302)]
+        elif base == "skirt":
+            # real skirt scale: waist over hips, flared hem wider than
+            # the cheer skirt it replaces (canvas x89-220)
+            pts = [(96, 200), (204, 200), (232, 322), (68, 322)]
+        elif base == "leggings":
+            pts = [(100, 204), (200, 204), (194, 408), (162, 408), (150, 268),
+                   (138, 408), (106, 408)]
+        else:  # pants
+            pts = [(98, 204), (202, 204), (200, 410), (162, 410), (150, 272),
+                   (138, 410), (100, 410)]
+        box = (150, 258, 70, 60)
+    elif slot == "shoes":
+        box = (150, 424, 90, 26)
+        return box
+    else:  # hat
+        box = (150, 34, 80, 40)
+        return box
+    cr.move_to(*pts[0])
+    for pt in pts[1:]:
+        cr.line_to(*pt)
+    cr.close_path()
+    return box
+
+def draw_garment_outfit(cr, pet, top, bottom, top_h, top_v,
+                        bottom_h, bottom_v, skip=(), custom=None):
+    """300x440 canvas: unscaled body underlayer first (head, arms,
+    legs, feet never change size), then bottom and top GARMENT layers
+    scaled horizontal/vertical around waist/shoulders. Clothes only."""
+    sc = 440.0 / 528.0  # garment crop boxes are in 360x528 coords
+    bsc = 440.0 / pet.base_body_pix.get_height()
+    cr.save(); cr.translate(150 - pet.base_body_pix.get_width() * bsc / 2, 0)
+    cr.scale(bsc, bsc)
+    Gdk.cairo_set_source_pixbuf(cr, pet.base_body_pix, 0, 0); cr.paint()
+    cr.restore()
+    for slot, key, h, v, anchor in (
+            ("bottom", bottom, bottom_h, bottom_v, (150, 212)),
+            ("top", top, top_h, top_v, (150, 100))):
+        if slot == "top":
+            # 1.1.28 DRAW ORDER (Josh): base body -> bottom garment ->
+            # hair/arms overlay -> top garment LAST. The overlay is
+            # extracted by skin colour, so it contains her whole skin
+            # torso; drawing it after the top painted pink skin over
+            # the custom colour/print (green only at the sides).
+            # Before the top, the garment covers the torso and only
+            # hair/arms/hands outside its shape stay visible.
+            ov = skin_hair_overlay(pet)
+            if ov:
+                osc = 440.0 / ov.get_height()
+                cr.save()
+                cr.translate(150 - ov.get_width() * osc / 2, 0)
+                cr.scale(osc, osc)
+                Gdk.cairo_set_source_pixbuf(cr, ov, 0, 0)
+                cr.paint()
+                cr.restore()
+        if custom and slot in custom:
+            # custom garment owns this slot, drawn in its place in
+            # the sequence (bottom before overlay, top after it);
+            # the old garment is never drawn.
+            draw_custom_garment(cr, pet, custom[slot])
+            continue
+        if slot in skip:
+            continue
+        pix = pet.garment_pix.get((slot, key))
+        box = GARMENT_BOX.get(slot + "-" + key)
+        if not pix or not box:
+            continue
+        cr.save()
+        cr.translate(*anchor)
+        cr.scale(max(0.88, clamp_size(h) / 100.0),
+                 max(0.90, clamp_size(v) / 100.0))
+        cr.translate(-anchor[0], -anchor[1])
+        cr.translate(box[0] * sc, box[1] * sc); cr.scale(sc, sc)
+        Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0); cr.paint()
+        cr.restore()
+def _pattern(cr, pattern, rgb, box):
+    cx, cy, w, h = box
+    x0, y0, x1, y1 = cx - 90, 60, cx + 90, 440
+    dark, light = _shade(rgb, 0.55), _shade(rgb, 1.45)
+    if pattern == "stripes":
+        cr.set_source_rgb(*light)
+        for y in range(int(y0), int(y1), 22):
+            cr.rectangle(x0, y, x1 - x0, 9); cr.fill()
+    elif pattern == "chequered":
+        cr.set_source_rgb(*dark)
+        for yy in range(int(y0), int(y1), 24):
+            for xx in range(int(x0), int(x1), 24):
+                if ((xx // 24) + (yy // 24)) % 2 == 0:
+                    cr.rectangle(xx, yy, 24, 24); cr.fill()
+    elif pattern == "stars" or pattern == "hearts":
+        cr.set_source_rgb(*light)
+        for yy in range(int(y0) + 14, int(y1), 36):
+            for xx in range(int(x0) + 14, int(x1), 36):
+                if pattern == "stars":
+                    for i in range(5):
+                        a = -math.pi / 2 + i * 4 * math.pi / 5
+                        px, py = xx + 9 * math.cos(a), yy + 9 * math.sin(a)
+                        cr.line_to(px, py) if i else cr.move_to(px, py)
+                    cr.close_path(); cr.fill()
+                else:
+                    cr.move_to(xx, yy + 8)
+                    cr.curve_to(xx - 14, yy - 4, xx - 6, yy - 14, xx, yy - 5)
+                    cr.curve_to(xx + 6, yy - 14, xx + 14, yy - 4, xx, yy + 8)
+                    cr.fill()
+    elif pattern == "camo":
+        for i, col in enumerate((dark, light, _shade(rgb, 0.8))):
+            cr.set_source_rgb(*col)
+            seed = random.Random(42 + i)
+            for _ in range(16):
+                bx = seed.uniform(x0, x1); by = seed.uniform(y0, y1)
+                cr.save(); cr.translate(bx, by)
+                cr.scale(1.6, 0.8)
+                cr.arc(0, 0, seed.uniform(10, 20), 0, 2 * math.pi); cr.fill()
+                cr.restore()
+
+def draw_custom_garment(cr, pet, item):
+    slot, base = item["slot"], item.get("base", "tee")
+    rgb = hex_rgb(item.get("colour", "#1db954"))
+    # H/V sliders: scale the garment only, around its anchor
+    # 1.1.23: custom garments are FULL SIZE by default. They must not
+    # inherit the wardrobe H/V slot sliders (Josh had those ~55%, so
+    # his custom tee/skirt drew as tiny panels over the base clothes - old clothes showing). Only sizes saved on the item
+    # itself, from the designer sliders, scale it.
+    old = clamp_size(item.get("size", 100))
+    # minimum coverage: never shrink below full torso/hip cover
+    wf = max(0.88, clamp_size(item.get("size_h", old)) / 100.0)
+    lf = max(0.90, clamp_size(item.get("size_v", old)) / 100.0)
+    anchor = {"top": (150, 96), "bottom": (150, 210),
+              "shoes": (150, 424), "hat": (150, 30)}[slot]
+    cr.save()
+    cr.translate(*anchor); cr.scale(wf, lf); cr.translate(-anchor[0], -anchor[1])
+    try:
+        _draw_custom_garment_inner(cr, pet, item, slot, base, rgb)
+    finally:
+        cr.restore()
+
+def _pixbuf_pixels(pix):
+    """(bytearray, w, h, rowstride, channels) copy of a pixbuf."""
+    w, h = pix.get_width(), pix.get_height()
+    if not pix.get_has_alpha():
+        pix = pix.add_alpha(False, 0, 0, 0)
+    return bytearray(pix.get_pixels()), w, h, pix.get_rowstride(), pix.get_n_channels()
+
+def _pixbuf_from(data, w, h, rowstride):
+    return GdkPixbuf.Pixbuf.new_from_bytes(
+        GLib.Bytes(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8,
+        w, h, rowstride)
+
+def _pattern_factor(pattern, x, y):
+    """Brightness multiplier for a pattern at frame coords."""
+    if pattern == "stripes":
+        return 1.35 if (y // 26) % 2 else 0.8
+    if pattern == "chequered":
+        return 1.3 if ((x // 28) + (y // 28)) % 2 else 0.62
+    if pattern in ("stars", "hearts"):
+        cx, cy = (x % 44) - 22, (y % 44) - 22
+        return 1.45 if cx * cx + cy * cy < 110 else 0.92
+    if pattern == "camo":
+        v = math.sin(x * 0.11 + y * 0.07) + math.sin(x * 0.05 - y * 0.13)
+        return 0.62 if v < -0.7 else (1.3 if v > 0.8 else 0.95)
+    return 1.0
+
+def recoloured_garment(pet, item):
+    """Custom garment = actual garment-shape layer recoloured to the
+    chosen colour (shading kept), pattern + image print baked in
+    inside the garment alpha. Cached per item signature."""
+    slot, base = item["slot"], item.get("base", "tee")
+    key = CUSTOM_BASE_KEY.get(slot, {}).get(base)
+    src = pet.custom_garment_pix.get((slot, key))
+    if src is None:
+        return None
+    _img = item.get("image")
+    try:
+        _img_sig = (_img, os.path.getmtime(_img)) if _img else None
+    except OSError:
+        _img_sig = _img
+    sig = (slot, base, item.get("colour"), item.get("pattern"),
+           _img_sig)  # 1.1.28: colour/pattern/print change = new sig
+    hit = pet._recolour_cache.get(sig)
+    if hit is not None:
+        return hit
+    rgb = [int(c * 255) for c in hex_rgb(item.get("colour", "#1db954"))]
+    pattern = item.get("pattern", "plain")
+    box = CUSTOM_GARMENT_BOX[slot]
+    # optional image print, mapped into a chest/hip print box
+    img = None
+    img_path = item.get("image")
+    if img_path and os.path.exists(img_path):
+        try:
+            ip = GdkPixbuf.Pixbuf.new_from_file(img_path)
+            img = _pixbuf_pixels(ip)
+        except Exception:
+            img = None
+    # 1.1.25: image print LOCKS AROUND HER BODY - fills the whole
+    # garment, warped like fabric on a torso (edges compress and droop
+    # as they wrap round), garment shading/folds multiplied into the
+    # print, edges follow the garment alpha. No flat rectangle.
+    pcx, half_w = 180, (86 if slot == "top" else 76)
+    gy0, gy1 = box[1], box[3]
+    data, w, h, stride, nch = _pixbuf_pixels(src)
+    for yy in range(h):
+        fy = box[1] + yy
+        row = yy * stride
+        for xx in range(w):
+            i = row + xx * nch
+            if data[i + 3] < 10:
+                continue
+            fx = box[0] + xx
+            lum = (0.299 * data[i] + 0.587 * data[i + 1]
+                   + 0.114 * data[i + 2]) / 255.0
+            f = (0.35 + 0.85 * lum) * _pattern_factor(pattern, fx, fy)
+            r = min(255, int(rgb[0] * f))
+            g = min(255, int(rgb[1] * f))
+            b = min(255, int(rgb[2] * f))
+            if img:
+                idata, iw, ih, istride, inch = img
+                nx = max(-1.15, min(1.15, (fx - pcx) / half_w))
+                # cylindrical wrap: sample faster toward the sides so
+                # the print compresses as it wraps round her body
+                u = 0.5 + 0.5 * math.tan(nx * 0.92) / math.tan(0.92)
+                # fabric droop: sides sit lower than the centre
+                fy_w = fy - 20.0 * nx * nx
+                v = (fy_w - gy0) / max(1, gy1 - gy0)
+                ix = int(u * iw) % iw
+                iy = int(v * ih) % ih
+                j = iy * istride + ix * inch
+                if inch < 4 or idata[j + 3] > 40:
+                    # shading/folds preserved: print multiplied by
+                    # garment luminance, feathered by garment alpha
+                    sh = 0.42 + 0.82 * lum
+                    blend = min(1.0, data[i + 3] / 200.0)
+                    r = int(r * (1 - blend) + min(255, idata[j] * sh) * blend)
+                    g = int(g * (1 - blend) + min(255, idata[j + 1] * sh) * blend)
+                    b = int(b * (1 - blend) + min(255, idata[j + 2] * sh) * blend)
+            data[i], data[i + 1], data[i + 2] = r, g, b
+    pix = _pixbuf_from(data, w, h, stride)
+    if len(pet._recolour_cache) > 24:
+        pet._recolour_cache.clear()
+    pet._recolour_cache[sig] = pix
+    return pix
+
+def skin_hair_overlay(pet):
+    """Hair/arms/hands from the base body, drawn over custom garments
+    so hair falls over the top naturally and no fringe shows."""
+    if pet._skin_overlay_pix is not None:
+        return pet._skin_overlay_pix
+    if not pet.base_body_pix:
+        return None
+    data, w, h, stride, nch = _pixbuf_pixels(pet.base_body_pix)
+    # scale rows to 360x528 frame coords for the y cutoff
+    ycut = int(246 * h / 528.0)  # 1.1.26: hair/arms/hands only, never midriff over garments
+    for yy in range(h):
+        row = yy * stride
+        for xx in range(w):
+            i = row + xx * nch
+            r, g, b = data[i], data[i + 1], data[i + 2]
+            if yy > ycut or not (r > g > b and r - b > 28 and g - b > 9
+                                 and r > 98):
+                data[i + 3] = 0
+    pet._skin_overlay_pix = _pixbuf_from(data, w, h, stride)
+    return pet._skin_overlay_pix
+
+def _draw_custom_garment_inner(cr, pet, item, slot, base, rgb):
+    if slot == "shoes":
+        _draw_shoes(cr, pet, base, rgb)
+        return
+    if slot == "hat":
+        _draw_hat(cr, base, rgb)
+        return
+    pix = recoloured_garment(pet, item)
+    if pix is None:
+        return
+    # garment layer is in 360x528 frame coords; canvas is 300x440
+    sc = 440.0 / 528.0
+    box = CUSTOM_GARMENT_BOX[slot]
+    # pixbuf spans the box exactly in frame coords; scale to canvas
+    cr.save()
+    cr.translate(box[0] * sc, box[1] * sc)
+    cr.scale(sc, sc)
+    Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+    cr.paint()
+    cr.restore()
+    text = (item.get("text") or "").strip()
+    if text:
+        cx, cy, w = 150, (154 if slot == "top" else 254), 110
+        cr.set_source_rgb(1, 1, 1)
+        size = 26
+        cr.set_font_size(size)
+        tw = cr.text_extents(text).width
+        if tw > w + 30:
+            cr.set_font_size(size * (w + 30) / tw)
+            tw = cr.text_extents(text).width
+        cr.move_to(cx - tw / 2, cy + 8)
+        cr.show_text(text)
+
+def _draw_shoes(cr, pet, kind, rgb):
+    for fx in FEET_X.get(pet.bottom, (128, 172)):
+        if kind == "boots":
+            cr.set_source_rgb(*_shade(rgb, 0.6))
+            cr.rectangle(fx - 13, 392, 26, 34); cr.fill()
+            cr.rectangle(fx - 15, 420, 34, 12); cr.fill()
+        elif kind == "sandals":
+            cr.set_source_rgb(*rgb)
+            cr.rectangle(fx - 14, 428, 32, 6); cr.fill()
+            cr.set_line_width(4); cr.move_to(fx - 10, 430)
+            cr.line_to(fx + 2, 416); cr.line_to(fx + 14, 430); cr.stroke()
+        else:  # sneakers / cheer-shoes
+            cr.set_source_rgb(*rgb)
+            cr.move_to(fx - 15, 432); cr.line_to(fx - 13, 418)
+            cr.line_to(fx + 4, 414); cr.line_to(fx + 19, 424)
+            cr.line_to(fx + 19, 432); cr.close_path(); cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.rectangle(fx - 15, 429, 34, 5); cr.fill()
+
+def _draw_socks(cr, pet, kind, rgb):
+    for fx in FEET_X.get(pet.bottom, (128, 172)):
+        cr.set_source_rgb(1, 1, 1) if kind == "white" else cr.set_source_rgb(*rgb)
+        cr.rectangle(fx - 11, 388, 22, 30); cr.fill()
+        if kind == "striped":
+            cr.set_source_rgb(1, 1, 1)
+            for y in (392, 402, 412):
+                cr.rectangle(fx - 11, y, 22, 4); cr.fill()
+
+def _draw_hat(cr, kind, rgb):
+    if kind == "bow":
+        cr.set_source_rgb(*rgb)
+        for sgn in (-1, 1):
+            cr.move_to(150, 26)
+            cr.line_to(150 + sgn * 34, 8); cr.line_to(150 + sgn * 34, 44)
+            cr.close_path(); cr.fill()
+        cr.arc(150, 26, 8, 0, 2 * math.pi); cr.fill()
+    elif kind == "sunhat":
+        cr.set_source_rgb(*rgb)
+        cr.save(); cr.translate(150, 40); cr.scale(1, 0.32)
+        cr.arc(0, 0, 52, 0, 2 * math.pi); cr.fill(); cr.restore()
+        cr.arc(150, 40, 27, math.pi, 2 * math.pi); cr.fill()
+    else:  # cap
+        cr.set_source_rgb(*rgb)
+        cr.arc(150, 42, 30, math.pi, 2 * math.pi); cr.fill()
+        cr.rectangle(150, 38, 44, 7); cr.fill()
+
+def _draw_prop(cr, kind, rgb):
+    if kind == "pompoms":
+        for cx in (52, 248):
+            for i in range(26):
+                a = i * 2.4; r = 6 + (i % 5) * 5
+                cr.set_source_rgb(*(_shade(rgb, 1.3) if i % 2 else rgb))
+                cr.arc(cx + r * math.cos(a), 248 + r * math.sin(a), 7, 0,
+                       2 * math.pi); cr.fill()
+    elif kind == "spanner":
+        cr.save(); cr.translate(248, 238); cr.rotate(0.6)
+        cr.set_source_rgb(0.75, 0.78, 0.82)
+        cr.rectangle(-5, -34, 10, 62); cr.fill()
+        cr.arc(0, -40, 13, 0, 2 * math.pi); cr.fill()
+        cr.set_operator(0)  # OPERATOR_CLEAR punches the spanner ring hole
+        cr.arc(0, -40, 7, 0, 2 * math.pi); cr.fill()
+        cr.set_operator(2); cr.restore()
+    elif kind == "flag":
+        cr.set_source_rgb(0.4, 0.28, 0.16); cr.set_line_width(5)
+        cr.move_to(238, 250); cr.line_to(238, 108); cr.stroke()
+        for yy in range(6):
+            for xx in range(7):
+                cr.set_source_rgb(0.05, 0.05, 0.05) if (xx + yy) % 2 else cr.set_source_rgb(1, 1, 1)
+                cr.rectangle(240 + xx * 9, 108 + yy * 9, 9, 9); cr.fill()
+    elif kind == "beachball":
+        cols = [(0.9, 0.2, 0.2), (1, 0.85, 0.1), (0.15, 0.6, 0.95),
+                (0.95, 0.45, 0.75), (0.2, 0.8, 0.4), (1, 1, 1)]
+        for i, col in enumerate(cols):
+            cr.set_source_rgb(*col)
+            cr.move_to(246, 246)
+            cr.arc(246, 246, 34, i * math.pi / 3, (i + 1) * math.pi / 3)
+            cr.close_path(); cr.fill()
+
+def applied_custom(pet):
+    """{slot: item} for custom clothes currently worn."""
+    custom = {}
+    for item in pet.custom_items:
+        if pet.custom_applied.get(item["slot"]) == item["name"]:
+            custom[item["slot"]] = item
+    return custom
+
+def draw_layered_outfit(cr, pet, custom, top_h, top_v, bottom_h, bottom_v):
+    """1.1.21 replacement rendering: unscaled base body (skin arms,
+    skin only) first, then ONLY the non-custom slot garments,
+    then custom garments. A custom top/bottom fully replaces the old
+    garment in its slot - where it does not cover, skin/base shows,
+    never the previous outfit. Used on desktop and designer preview."""
+    # 1.1.28: exact order base -> bottom -> hair/arms -> top,
+    # custom garments drawn in their slot's place in that order.
+    draw_garment_outfit(cr, pet, pet.top, pet.bottom, top_h, top_v,
+                        bottom_h, bottom_v, custom=custom)
+    draw_accessories(cr, pet, custom)
+
+# Slot regions in 300x440 canvas erased+rebased when a custom garment
+# replaces that slot (waist seam y=214).
+CUSTOM_SLOT_REGION = {"top": (10, 66, 280, 160),
+                      "bottom": (10, 198, 280, 242),
+                      "shoes": (85, 416, 130, 24),
+                      "hat": (95, 0, 110, 62)}
+
+def draw_replacement_outfit(cr, pet, custom, combo_pix):
+    """Combo frame, then for each custom slot: erase the old garment
+    in that slot's region, redraw the base body there (skin arms/legs,
+    skin only), then draw the custom garment. The other slot
+    keeps its perfect combo garment; nothing of the replaced garment
+    can peek out around a smaller custom piece."""
+    sc = 440.0 / combo_pix.get_height()
+    cr.save(); cr.translate(150 - combo_pix.get_width() * sc / 2, 0)
+    cr.scale(sc, sc)
+    Gdk.cairo_set_source_pixbuf(cr, combo_pix, 0, 0); cr.paint()
+    cr.restore()
+    for slot in ("bottom", "top", "shoes", "hat"):
+        if slot not in custom:
+            continue
+        x, y, w, h = CUSTOM_SLOT_REGION[slot]
+        cr.save(); cr.rectangle(x, y, w, h); cr.clip()
+        cr.set_operator(0); cr.paint()  # OPERATOR_CLEAR: old garment gone
+        cr.set_operator(2)
+        # 1.1.23 audit: scale from the ACTUAL base-body pixbuf size
+        # and centre it exactly like the combo frame, never assume
+        # 360x528 - a size mismatch shrinks/offsets the base layer.
+        bsc = 440.0 / pet.base_body_pix.get_height()
+        cr.translate(150 - pet.base_body_pix.get_width() * bsc / 2, 0)
+        cr.scale(bsc, bsc)
+        Gdk.cairo_set_source_pixbuf(cr, pet.base_body_pix, 0, 0); cr.paint()
+        cr.restore()
+    if "bottom" in custom:
+        draw_custom_garment(cr, pet, custom["bottom"])
+    if "top" in custom:
+        draw_custom_garment(cr, pet, custom["top"])
+    draw_accessories(cr, pet, custom)
+
+def draw_accessories(cr, pet, custom):
+    rgb = hex_rgb(pet.colour)
+    if pet.socks != "none":
+        _draw_socks(cr, pet, pet.socks, rgb)
+    if "shoes" in custom:
+        draw_custom_garment(cr, pet, custom["shoes"])
+    elif pet.shoes != "as-is":
+        _draw_shoes(cr, pet, pet.shoes, rgb)
+    if "hat" in custom:
+        draw_custom_garment(cr, pet, custom["hat"])
+    elif pet.hat != "as-is":
+        _draw_hat(cr, pet.hat, rgb)
+    if pet.prop != "as-is":
+        _draw_prop(cr, pet.prop, rgb)
+
+def draw_wardrobe_layers(cr, pet):
+    """Accessories over the combo frame (no custom top/bottom here:
+    those go through draw_layered_outfit so nothing stacks)."""
+    custom = applied_custom(pet)
+    if not pet.base_body_pix:  # fallback only: no base to replace over
+        if "bottom" in custom:
+            draw_custom_garment(cr, pet, custom["bottom"])
+        if "top" in custom:
+            draw_custom_garment(cr, pet, custom["top"])
+    draw_accessories(cr, pet, custom)
+
+def make_image_item(pet, path, slot):
+    """Copy a dropped/picked image in and save it as a custom print item."""
+    try:
+        GdkPixbuf.Pixbuf.new_from_file(path)
+    except Exception:
+        pet.say("That image won't load, Babe")
+        return None
+    os.makedirs(CUSTOM_IMG_DIR, exist_ok=True)
+    name = "Print %s" % time.strftime("%d %b %H:%M:%S")
+    dest = os.path.join(CUSTOM_IMG_DIR,
+                        "%d-%s" % (int(time.time()), os.path.basename(path)))
+    shutil.copyfile(path, dest)
+    item = {"name": name, "slot": slot, "base": "tee" if slot == "top" else "pants",
+            "colour": pet.colour, "pattern": "plain", "text": "",
+            "image": dest,
+            "size_h": pet.slot_sizes(slot)[0] if slot in ("top", "bottom") else 100,
+            "size_v": pet.slot_sizes(slot)[1] if slot in ("top", "bottom") else 100}
+    pet.custom_items = [i for i in pet.custom_items if i["name"] != name] + [item]
+    save_custom_items(pet.custom_items)
+    return item
+
+def _size_slider(initial, on_change):
+    """50-150% slider with XS..XXL marks; on_change(pct) fires live."""
+    scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,
+                                     SIZE_MIN, SIZE_MAX, 1)
+    scale.set_value(clamp_size(initial))
+    scale.set_digits(0)
+    scale.set_size_request(260, -1)
+    for pct in (88, 100, 110, 130, 150):
+        scale.add_mark(pct, Gtk.PositionType.BOTTOM, size_name(pct))
+    scale.connect("value-changed",
+                  lambda w: on_change(clamp_size(w.get_value())))
+    return scale
+
+def open_size_sliders(pet):
+    """Clothes H/V sliders: top/bottom x horizontal/vertical, live.
+    Only the clothes scale - her body stays the same size."""
+    win = Gtk.Window(title="CLOTHES SIZES H/V - Virtual Sammy")
+    win.set_default_size(460, 300)
+    grid = Gtk.Grid(column_spacing=10, row_spacing=10, margin=14)
+    win.add(grid)
+    grid.attach(Gtk.Label(
+        label="Drag a slider - only her clothes change, Babe", xalign=0),
+        0, 0, 3, 1)
+    sliders = {}
+    rows = (("top", "h", "Top horizontal"), ("top", "v", "Top vertical"),
+            ("bottom", "h", "Bottom horizontal"),
+            ("bottom", "v", "Bottom vertical"))
+    for row, (slot, axis, label) in enumerate(rows, start=1):
+        cur = pet.slot_sizes(slot)[0 if axis == "h" else 1]
+        val = Gtk.Label(label="%d%%" % cur, xalign=0)
+        def changed(pct, slot=slot, axis=axis, val=val):
+            pet.set_size(slot, axis, pct)
+            val.set_text("%d%%" % pct)
+        scale = _size_slider(cur, changed)
+        sliders[(slot, axis)] = scale
+        grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
+        grid.attach(scale, 1, row, 1, 1)
+        grid.attach(val, 2, row, 1, 1)
+    reset = Gtk.Button(label="Reset all to 100%")
+    def do_reset(*_):
+        for scale in sliders.values():
+            scale.set_value(100)  # fires changed -> set_size
+        pet.say("Clothes sizes reset, Babe!")
+    reset.connect("clicked", do_reset)
+    grid.attach(reset, 0, 5, 3, 1)
+    win.show_all(); win.present()
+def open_designer(pet):
+    win = Gtk.Window(title="CREATE CLOTHES - Virtual Sammy")
+    win.set_default_size(560, 520)
+    grid = Gtk.Grid(column_spacing=10, row_spacing=8, margin=12)
+    win.add(grid)
+    state = {"slot": "top", "base": "tee", "pattern": "plain",
+             "colour": pet.colour, "text": "", "image": None,
+             "size_h": 100, "size_v": 100}  # 1.1.23 full size default
+    preview = Gtk.DrawingArea()
+    preview.set_size_request(240, 360)
+    def current_item():
+        return {"name": "preview", "slot": state["slot"],
+                "base": state["base"], "colour": state["colour"],
+                "pattern": state["pattern"], "text": state["text"],
+                "image": state["image"], "size_h": state["size_h"],
+                "size_v": state["size_v"]}
+    def on_preview(w, cr):
+        cr.set_source_rgb(0.12, 0.12, 0.14); cr.paint()
+        p = pet.preview_frame()
+        if p:
+            k = 340 / 440.0
+            cr.save(); cr.translate(120, 350); cr.scale(k, k)
+            cr.translate(-150, -440)
+            # garment layers; designer slot uses H/V sliders live,
+            # body underlayer unscaled
+            th, tv = (state["size_h"], state["size_v"]) \
+                if state["slot"] == "top" else pet.slot_sizes("top")
+            bh, bv = (state["size_h"], state["size_v"]) \
+                if state["slot"] == "bottom" else pet.slot_sizes("bottom")
+            if pet.base_body_pix:
+                # 1.1.21: item being edited REPLACES its slot in the
+                # preview too - old garment erased, skin-only
+                # base shows where the custom garment doesn't cover.
+                custom = applied_custom(pet)
+                custom[state["slot"]] = current_item()
+                # 1.1.22: preview identical to desktop route
+                draw_layered_outfit(cr, pet, custom, th, tv, bh, bv)
+            else:
+                sc = 440.0 / p.get_height()
+                cr.save(); cr.translate(150 - p.get_width() * sc / 2, 0)
+                cr.scale(sc, sc)
+                Gdk.cairo_set_source_pixbuf(cr, p, 0, 0); cr.paint()
+                cr.restore()
+                draw_custom_garment(cr, pet, current_item())
+            cr.restore()
+        return False
+    preview.connect("draw", on_preview)
+    preview.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+    preview.drag_dest_add_uri_targets()
+    def on_preview_drop(w, ctx, x, y, data, info, time_):
+        for uri in (data.get_uris() or []):
+            path = urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+            if path and os.path.isfile(path):
+                state["image"] = path
+                img_label.set_text("Print: %s" % os.path.basename(path))
+                preview.queue_draw()
+                break
+        Gtk.drag_finish(ctx, True, False, time_)
+        return True
+    preview.connect("drag-data-received", on_preview_drop)
+    grid.attach(preview, 0, 0, 1, 16)
+    row = [0]
+    def add_row(label, widget):
+        grid.attach(Gtk.Label(label=label, xalign=0), 1, row[0], 1, 1)
+        grid.attach(widget, 2, row[0], 1, 1)
+        row[0] += 1
+        return widget
+    def combo(options, initial, on_change):
+        c = Gtk.ComboBoxText()
+        for o in options:
+            c.append_text(o)
+        c.set_active(options.index(initial))
+        c.connect("changed", lambda w: on_change(w.get_active_text()))
+        return c
+    base_combo = combo(CUSTOM_BASES["top"], "tee",
+                       lambda v: (state.update(base=v), preview.queue_draw()))
+    size_h_val = Gtk.Label(label="%d%%" % state["size_h"], xalign=0)
+    size_v_val = Gtk.Label(label="%d%%" % state["size_v"], xalign=0)
+    def size_h_changed(pct):
+        state["size_h"] = pct
+        size_h_val.set_text("%d%%" % pct)
+        preview.queue_draw()
+    def size_v_changed(pct):
+        state["size_v"] = pct
+        size_v_val.set_text("%d%%" % pct)
+        preview.queue_draw()
+    size_h_slider = _size_slider(state["size_h"], size_h_changed)
+    size_v_slider = _size_slider(state["size_v"], size_v_changed)
+    def slot_changed(v):
+        state["slot"] = v
+        base_combo.remove_all()
+        for b in CUSTOM_BASES[v]:
+            base_combo.append_text(b)
+        base_combo.set_active(0)
+        state["base"] = CUSTOM_BASES[v][0]
+        # sliders start from that slot's current H/V sizes
+        h, v_ = pet.slot_sizes(v) if v in ("top", "bottom") else (100, 100)
+        size_h_slider.set_value(h); size_v_slider.set_value(v_)
+        preview.queue_draw()
+    add_row("Slot", combo(CUSTOM_SLOTS, "top", slot_changed))
+    add_row("Base style", base_combo)
+    add_row("Pattern", combo(CUSTOM_PATTERNS, "plain",
+                             lambda v: (state.update(pattern=v),
+                                        preview.queue_draw())))
+    for lab, slider, val in (("Size horizontal", size_h_slider, size_h_val),
+                             ("Size vertical", size_v_slider, size_v_val)):
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.pack_start(slider, True, True, 0)
+        box.pack_start(val, False, False, 0)
+        add_row(lab, box)
+    colour_btn = Gtk.ColorButton()
+    rgba = Gdk.RGBA(); rgba.parse(state["colour"]); colour_btn.set_rgba(rgba)
+    def colour_changed(w):
+        c = w.get_rgba()
+        state["colour"] = "#%02x%02x%02x" % (int(c.red * 255),
+                                             int(c.green * 255),
+                                             int(c.blue * 255))
+        preview.queue_draw()
+    colour_btn.connect("color-set", colour_changed)
+    add_row("Colour", colour_btn)
+    text_entry = Gtk.Entry(placeholder_text="Text across it, e.g. EVADN")
+    text_entry.connect("changed", lambda w: (state.update(text=w.get_text()),
+                                             preview.queue_draw()))
+    add_row("Text/logo", text_entry)
+    img_label = Gtk.Label(label="Print image: none (drop one here)", xalign=0)
+    pick = Gtk.Button(label="Pick print image...")
+    def pick_image(*_):
+        dlg = Gtk.FileChooserDialog(title="Pick print image", parent=win,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL,
+                        "Open", Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            state["image"] = dlg.get_filename()
+            img_label.set_text("Print: %s" % os.path.basename(state["image"]))
+            preview.queue_draw()
+        dlg.destroy()
+    pick.connect("clicked", pick_image)
+    add_row("Image print", pick)
+    grid.attach(img_label, 1, row[0], 2, 1); row[0] += 1
+    name_entry = Gtk.Entry(placeholder_text="Name it, e.g. EVADN tee")
+    add_row("Save as", name_entry)
+    save_btn = Gtk.Button(label="SAVE + WEAR IT")
+    def save_item(*_):
+        name = name_entry.get_text().strip() or "My %s" % state["base"]
+        item = current_item(); item["name"] = name
+        if state["image"]:
+            os.makedirs(CUSTOM_IMG_DIR, exist_ok=True)
+            dest = os.path.join(CUSTOM_IMG_DIR, "%d-%s" % (
+                int(time.time()), os.path.basename(state["image"])))
+            try:
+                shutil.copyfile(state["image"], dest)
+                item["image"] = dest
+            except Exception:
+                item["image"] = None
+        pet.custom_items = [i for i in pet.custom_items
+                            if i["name"] != name] + [item]
+        save_custom_items(pet.custom_items)
+        pet.apply_custom(item)
+        win.destroy()
+    save_btn.connect("clicked", save_item)
+    grid.attach(save_btn, 1, row[0], 2, 1)
+    win.show_all()
+    win.present()
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        print("frames:", FRAMES)
+        for m in MODES[1:]:
+            print(m, "frames:", MODE_PATHS.get(m, []))
+        ok = any(FRAMES)
+        for f in [f for f in FRAMES if f] + [p for v in MODE_PATHS.values() for p in v]:
+            GdkPixbuf.Pixbuf.new_from_file(f)
+        counts = {m: len(MODE_PATHS.get(m, [])) for m in MODES[1:]}
+        combos = sum(1 for t in TOP_KEYS for b in BOTTOM_KEYS
+                     if _find("combo-%s-%s-0.png" % (t, b)))
+        cart = sum(1 for i in range(6) if _find("cartwheel%d.png" % i))
+        walk = sum(1 for t in TOP_KEYS if _find("walk-%s-0.png" % t))
+        garments = sum(1 for slot, keys in (("top", TOP_KEYS),
+                                            ("bottom", BOTTOM_KEYS))
+                       for k in keys if _find("garment-%s-%s.png" % (slot, k)))
+        print("SAMMY PET SELFTEST", "OK" if ok else "FAIL", "| modes:", counts,
+              "| wardrobe combos:", combos, "/96 | cartwheel frames:", cart,
+              "/6 | walk outfits:", walk, "/8 | garment layers:", garments,
+              "/16 | custom garment layers:",
+              sum(1 for slot, keys in (("top", TOP_KEYS), ("bottom", BOTTOM_KEYS))
+                  for k in keys if _find("custom-garment-%s-%s.png" % (slot, k))),
+              "/16 | base body:", bool(_find("base-body.png")))
+        sys.exit(0 if ok else 1)
+    log("pet starting, args:", sys.argv[1:], "DISPLAY:", os.environ.get("DISPLAY"))
+    if os.path.exists(os.path.expanduser("~/.config/evadn-sammy-pet-off")) \
+            and "--force" not in sys.argv:
+        log("pet off flag set - not starting")
+        sys.exit(0)
+    os.makedirs(os.path.expanduser("~/.cache"), exist_ok=True)
+    _lock = open(os.path.expanduser("~/.cache/sammy-pet.lock"), "w")
+    try:
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+    try:
+        _pet = Pet(); _pet.show_all(); _pet.present()
+        log("pet window up, mode:", _pet.mode)
+        Gtk.main()
+        log("pet main loop ended")
+    except Exception:
+        log("pet crashed:\n" + traceback.format_exc())
+        raise
+PET130_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-pet
+# centred navel base body
+sudo mkdir -p /usr/share/evadn-os/sammy "$HOME/.local/share/evadn-os/sammy"
+base64 -d > /tmp/base-body.png <<'BASEBODY_EOF'
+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
+xf8DhZMOumVAuZ0AAAAASUVORK5CYII=
+BASEBODY_EOF
+sudo cp /tmp/base-body.png /usr/share/evadn-os/sammy/base-body.png
+cp /tmp/base-body.png "$HOME/.local/share/evadn-os/sammy/base-body.png"
+echo "  Sammy pet self-test:"; evadn-sammy-pet --selftest || echo "  SELFTEST FAILED - see ~/.cache/evadn-sammy.log"
+rm -f "$HOME/.config/evadn-sammy-pet-off"
+export DISPLAY="${DISPLAY:-:0}"
+setsid nohup /usr/local/bin/evadn-sammy-supervisor >>"$HOME/.cache/evadn-sammy.log" 2>&1 &
+sleep 3
+if pgrep -af "^python3 /usr/local/bin/evadn-sammy-pet"; then
+  echo "  Virtual Sammy is running."
+else
+  echo "  Pet not running yet - last log lines:"; tail -20 "$HOME/.cache/evadn-sammy.log" 2>/dev/null
+fi
+echo "ANONYMOUS 1.1.30" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.30: right-click Sammy for your Phone sync code, put the same code in the phone app."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.29" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.30 =====
