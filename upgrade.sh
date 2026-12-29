@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.14"
+VERSION="1.1.15"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -56103,3 +56103,728 @@ echo "ANONYMOUS 1.1.14" | sudo tee /etc/evadn-release >/dev/null
 echo "  1.1.14: Virtual Sammy shorts are back - right-click her, Wardrobe or Mode: Normal/Beach/Mechanic/Racer + Shorts."
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.13" evadn-insights-send update --force || true
 # ===== end 1.1.14 =====
+
+# ===== 1.1.15: Virtual Sammy pet disappeared - supervisor + autostart fix =====
+echo ""
+echo "[1.1.15] Virtual Sammy pet rescue - supervisor, autostart, logging..."
+mkdir -p "$HOME/.cache" "$HOME/.config/autostart" "$HOME/Desktop"
+echo "$(date '+%F %T') 1.1.15 upgrade: reinstalling pet + supervisor" >>"$HOME/.cache/evadn-sammy.log"
+# stop old pet/supervisor so files can be replaced cleanly
+touch "$HOME/.config/evadn-sammy-pet-off"
+pkill -f "evadn-sammy-supervisor" 2>/dev/null || true
+pkill -f "^python3 /usr/local/bin/evadn-sammy-pet" 2>/dev/null || true
+sleep 1
+sudo tee /usr/local/bin/evadn-sammy-pet >/dev/null <<'PET115_EOF'
+#!/usr/bin/env python3
+# Virtual Sammy desktop pet (ANONYMOUS 1.1.15): modes Normal / Cheerleader /
+# Beach (sundress, hat, sunglasses, beach ball) / Mechanic (overalls, cap,
+# spanner) / Racer (racing jacket, cap, chequered flag). Right-click her ->
+# Mode submenu, or Sammy Modes desktop icon. Mode persists in
+# ~/.config/evadn-sammy-mode. Click-and-hold drag moves her anywhere;
+# position persists in ~/.config/evadn-sammy-pos; walking resumes from there.
+# Plain click (no drag) = Talk to Sammy. No camera/mic access.
+import fcntl, gi, json, math, os, random, subprocess, sys, time, traceback
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
+
+DIRS = ["/usr/share/evadn-os/sammy",
+        os.path.expanduser("~/.local/share/evadn-os/sammy")]
+LOG = os.path.expanduser("~/.cache/evadn-sammy.log")
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + " ".join(str(x) for x in a) + "\n")
+    except Exception:
+        pass
+FRAMES = []
+MODE_FILES = {"cheerleader": ["cheer0.png", "cheer1.png", "cheer2.png"],
+              "beach": ["beach0.png", "beach1.png"],
+              "mechanic": ["mechanic0.png", "mechanic1.png"],
+              "racer": ["racer0.png", "racer1.png"],
+              "normal-shorts": ["normal-shorts0.png", "normal-shorts1.png"],
+              "beach-shorts": ["beach-shorts0.png", "beach-shorts1.png"],
+              "mechanic-shorts": ["mechanic-shorts0.png", "mechanic-shorts1.png"],
+              "racer-shorts": ["racer-shorts0.png", "racer-shorts1.png"]}
+MODE_PATHS = {}
+def _find(name):
+    for d in DIRS:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return None
+# 1.1.15: merge across dirs; a missing frame must never kill the pet.
+FRAMES = [_find("frame%d.png" % i) for i in range(8)]
+for m, files in MODE_FILES.items():
+    MODE_PATHS[m] = [p for p in (_find(f) for f in files) if p]
+MODE_CFG = os.path.expanduser("~/.config/evadn-sammy-mode")
+CHEER_CFG = os.path.expanduser("~/.config/evadn-sammy-cheerleader")
+POS_CFG = os.path.expanduser("~/.config/evadn-sammy-pos")
+WARD_CFG = os.path.expanduser("~/.config/evadn-sammy-wardrobe.json")
+TOPS = ["normal", "cheerleader", "beach", "mechanic", "racer",
+        "normal-shorts", "beach-shorts", "mechanic-shorts", "racer-shorts"]
+BOTTOMS = ["as-is", "shorts", "leggings", "jeans", "skirt"]
+HATS = ["as-is", "bow", "cap", "sunhat", "none"]
+PROPS = ["as-is", "pompoms", "spanner", "flag", "beachball", "none"]
+COLOURS = [("Green", "#1db954"), ("Red", "#e03131"), ("Blue", "#1971c2"),
+           ("Pink", "#e64980"), ("Purple", "#7048e8"), ("Orange", "#f76707"),
+           ("Black", "#212529"), ("White", "#f8f9fa"), ("Yellow", "#fab005"),
+           ("Teal", "#0ca678")]
+def hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+def normalize_wardrobe(raw):
+    """Only known keys/values survive - stale keys can't resurrect old items."""
+    w = {"top": None, "bottom": "as-is", "hat": "as-is", "prop": "as-is",
+         "colour": "#1db954", "colour_target": "bottom"}
+    if isinstance(raw, dict):
+        if raw.get("top") in TOPS:
+            w["top"] = raw["top"]
+        for key, opts in (("bottom", BOTTOMS), ("hat", HATS), ("prop", PROPS)):
+            if raw.get(key) in opts:
+                w[key] = raw[key]
+        c = str(raw.get("colour", ""))
+        if len(c) == 7 and c[0] == "#":
+            try:
+                int(c[1:], 16); w["colour"] = c.lower()
+            except ValueError:
+                pass
+    return w
+def cleared_wardrobe(top, colour="#1db954"):
+    """Mode outfit is complete: no mix-and-match overlays on top of it."""
+    return normalize_wardrobe({"top": top, "bottom": "as-is", "hat": "as-is",
+                               "prop": "as-is", "colour": colour})
+def read_wardrobe():
+    try:
+        return normalize_wardrobe(json.load(open(WARD_CFG)))
+    except Exception:
+        return normalize_wardrobe(None)
+def write_wardrobe(w):
+    w = normalize_wardrobe(w)
+    os.makedirs(os.path.dirname(WARD_CFG), exist_ok=True)
+    tmp = WARD_CFG + ".tmp"
+    json.dump(w, open(tmp, "w"))
+    os.replace(tmp, WARD_CFG)
+    return w
+H, W = 240, 210
+WALK, WAVE, SIT, IDLE = [0, 1, 2, 3], [4, 5], 6, 7
+MODES = ["normal", "cheerleader", "beach", "mechanic", "racer",
+         "normal-shorts", "beach-shorts", "mechanic-shorts", "racer-shorts"]
+LABELS = {"normal": "Normal", "cheerleader": "Cheerleader", "beach": "Beach",
+          "mechanic": "Mechanic", "racer": "Racer",
+          "normal-shorts": "Normal + Shorts", "beach-shorts": "Beach + Shorts",
+          "mechanic-shorts": "Mechanic + Shorts", "racer-shorts": "Racer + Shorts"}
+LINES = {
+ "normal": ["Hey Babe!", "Click me to chat", "Need a hand?", "ANONYMOUS mint as"],
+ "cheerleader": ["You got this Babe!", "Go go go!", "ANONYMOUS! ANONYMOUS!",
+                 "Mint as, Babe!", "Woohoo!", "Best mechanic ever!", "Gimme an A!"],
+ "beach": ["Beach day, Babe!", "Sunscreen on!", "Catch the ball!",
+           "Mint weather!", "Sandcastle time"],
+ "mechanic": ["Spanners out, Babe", "That bolt's coming off", "VY mint as",
+              "Torque it up!", "Garage time"],
+ "racer": ["Green flag, Babe!", "Send it!", "EVADN for the win",
+           "Chequered flag!", "Full send!"],
+ "normal-shorts": ["Shorts on, Babe!", "Mint as!", "Comfy as"],
+ "beach-shorts": ["Beach shorts, Babe!", "Catch the ball!", "Mint weather!"],
+ "mechanic-shorts": ["Workshop shorts, Babe", "Spanners out!", "Garage time"],
+ "racer-shorts": ["Racer shorts, Babe!", "Send it!", "Green flag!"]}
+
+MOVES = [("cartwheel", "Cartwheel"), ("starjumps", "Star jumps"),
+         ("spin", "Spin"), ("jump", "Jump"), ("wave", "Wave"),
+         ("dance", "Dance"), ("bow", "Bow"), ("pomshake", "Pom-pom shake")]
+MOVE_TICKS = {"cartwheel": 55, "starjumps": 90, "spin": 60, "jump": 45,
+              "wave": 80, "dance": 120, "bow": 70, "pomshake": 80}
+MOVE_LINES = {"cartwheel": "Cartwheel, Babe!", "starjumps": "Star jumps!",
+              "spin": "Spinning!", "jump": "Boing!", "wave": "Hey Babe!",
+              "dance": "Dance time!", "bow": "Thank you, Babe",
+              "pomshake": "Shake shake shake!"}
+
+def read_mode():
+    try:
+        m = open(MODE_CFG).read().strip().lower()
+        if m in MODES:
+            return m
+    except OSError:
+        pass
+    if os.path.exists(CHEER_CFG):
+        return "cheerleader"
+    return "normal"
+
+def write_mode(m):
+    os.makedirs(os.path.dirname(MODE_CFG), exist_ok=True)
+    open(MODE_CFG, "w").write(m + "\n")
+    try:
+        if m == "cheerleader":
+            open(CHEER_CFG, "w").write("on\n")
+        elif os.path.exists(CHEER_CFG):
+            os.remove(CHEER_CFG)
+    except OSError:
+        pass
+
+class Pet(Gtk.Window):
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.POPUP)
+        self.set_decorated(False); self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual: self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self.on_draw)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK |
+                        Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.BUTTON1_MOTION_MASK |
+                        Gdk.EventMask.POINTER_MOTION_MASK)
+        self.connect("button-press-event", self.on_press)
+        self.connect("button-release-event", self.on_release)
+        self.connect("motion-notify-event", self.on_motion)
+        def load(f):
+            if not f:
+                return None
+            try:
+                p = GdkPixbuf.Pixbuf.new_from_file(f)
+                s = min(H / p.get_height(), W / p.get_width())
+                return p.scale_simple(max(1, int(p.get_width() * s)),
+                                      max(1, int(p.get_height() * s)),
+                                      GdkPixbuf.InterpType.BILINEAR)
+            except Exception as e:
+                log("frame load failed", f, e)
+                return None
+        self.mode_pix = {}
+        for m, paths in MODE_PATHS.items():
+            got = [p for p in (load(f) for f in paths) if p]
+            if got:
+                self.mode_pix[m] = got
+        raw = [load(f) for f in FRAMES]
+        fallback = next((p for p in raw if p), None)
+        if fallback is None and self.mode_pix:
+            fallback = next(iter(self.mode_pix.values()))[0]
+        self.pix = [p or fallback for p in raw]
+        if fallback is None:
+            log("WARNING: no Sammy frames found in", DIRS, "- placeholder mode")
+        self.set_size_request(W, H + 40)
+        disp = Gdk.Display.get_default()
+        mon = disp.get_primary_monitor() or disp.get_monitor(0)
+        geo = mon.get_geometry()
+        self.sw, self.sh = geo.width, geo.height
+        self.x = random.randint(80, max(120, self.sw - 300))
+        self.y = self.sh - H - 88
+        try:
+            px, py = open(POS_CFG).read().split()
+            self.x = min(max(0, int(px)), max(0, self.sw - W))
+            self.y = min(max(0, int(py)), max(0, self.sh - H - 40))
+        except Exception:
+            pass
+        self.dir = 1; self.t = 0
+        self.msg = ""; self.msg_until = 0; self.confetti = []
+        self.mode = read_mode()
+        if self.mode != "normal" and self.mode not in self.mode_pix:
+            self.mode = "normal"
+        self.state = "cheer" if self.mode == "cheerleader" else "walk"
+        self.state_until = random.randint(240, 520)
+        self.dragging = False; self.press = None; self.drag_off = (0, 0)
+        self.move_name = None; self.move_start = 0; self.move_queue = []
+        self.ward = read_wardrobe()
+        if self.ward.get("top") in TOPS:
+            self.mode = self.ward["top"]
+        if self.mode != "normal" and self.mode not in self.mode_pix:
+            self.mode = "normal"
+        # 1.1.13: overlays removed; clear any stuck pre-1.1.13 state at boot.
+        self.ward = write_wardrobe(cleared_wardrobe(
+            self.mode, self.ward.get("colour", "#1db954")))
+        if self.mode != "normal":
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        self.move(self.x, self.y)
+        GLib.timeout_add(50, self.tick)
+
+    def say(self, msg):
+        self.msg = msg; self.msg_until = self.t + 100
+
+    def burst(self):
+        cols = [(0.1, 0.85, 0.35), (1, 1, 1), (1, 0.85, 0.1),
+                (0.2, 0.7, 1), (1, 0.4, 0.7)]
+        for _ in range(70):
+            self.confetti.append([W / 2 + random.uniform(-30, 30), 70.0,
+                random.uniform(-3.2, 3.2), random.uniform(-5.5, -1.5),
+                random.choice(cols), random.uniform(2.5, 5),
+                self.t + random.randint(45, 85)])
+
+    def set_state(self, state, ticks=None):
+        self.state = state
+        self.state_until = self.t + (ticks or random.randint(160, 340))
+        if state in ("wave", "cheer"):
+            self.say(random.choice(LINES[self.mode]))
+            if self.mode == "cheerleader": self.burst()
+        elif state == "sit":
+            self.say(random.choice(["Taking five", "Comfy here", "Click me to chat"]))
+
+    def set_mode(self, m):
+        if m != "normal" and m not in self.mode_pix:
+            self.say("Mode frames missing"); return
+        self.mode = m; write_mode(m)
+        # Changing mode/top clears ALL previous overlays (1.1.13 glitch fix:
+        # old bottom/hat/prop used to stay drawn over the new outfit).
+        self.ward = write_wardrobe(cleared_wardrobe(
+            m, self.ward.get("colour", "#1db954")))
+        self.queue_draw()
+        self.set_state("cheer" if m == "cheerleader" else "wave", 300)
+        self.say("%s mode, Babe!" % LABELS[m])
+        if m == "cheerleader": self.burst()
+
+    def do_move(self, name):
+        self.move_queue = []
+        self.start_move(name)
+
+    def do_all_moves(self):
+        self.move_queue = [m for m, _ in MOVES]
+        self.say("DO ALL MOVES, Babe!")
+        self.start_move(self.move_queue.pop(0))
+
+    def start_move(self, name):
+        self.move_name = name; self.move_start = self.t
+        self.state = "wave"; self.state_until = self.t + MOVE_TICKS[name] + 30
+        self.say(MOVE_LINES[name])
+        if name in ("pomshake", "dance") or self.mode == "cheerleader":
+            self.burst()
+
+    def move_transform(self):
+        """Return (bob, tilt, scale_x, scale_y) for current move."""
+        if not self.move_name:
+            return None
+        p = (self.t - self.move_start) / MOVE_TICKS[self.move_name]
+        if p >= 1:
+            return None
+        m = self.move_name
+        if m == "cartwheel":
+            return int(math.sin(p * math.pi) * 55), p * 2 * math.pi, 1, 1
+        if m == "starjumps":
+            return int(abs(math.sin(p * math.pi * 4)) * 34), math.sin(p * math.pi * 8) * 0.12, 1 + abs(math.sin(p * math.pi * 4)) * 0.15, 1
+        if m == "spin":
+            return int(abs(math.sin(p * math.pi * 2)) * 10), 0, math.cos(p * 4 * math.pi), 1
+        if m == "jump":
+            return int(math.sin(p * math.pi) * 70), math.sin(p * math.pi) * 0.08, 1, 1 + math.sin(p * math.pi) * 0.05
+        if m == "wave":
+            return int(abs(math.sin(p * math.pi * 3)) * 6), math.sin(p * math.pi * 6) * 0.14, 1, 1
+        if m == "dance":
+            return int(abs(math.sin(p * math.pi * 6)) * 22), math.sin(p * math.pi * 6) * 0.18, 1, 1
+        if m == "bow":
+            d = math.sin(p * math.pi)
+            return -int(d * 6), d * 0.35, 1, 1 - d * 0.18
+        if m == "pomshake":
+            return int(abs(math.sin(p * math.pi * 10)) * 16), math.sin(p * math.pi * 20) * 0.16, 1, 1
+        return None
+
+    def frame_pix(self):
+        if self.mode in self.mode_pix:
+            frames = self.mode_pix[self.mode]
+            if self.state == "sit":
+                return frames[0]
+            return frames[(self.t // 7) % len(frames)]
+        if self.state == "walk":
+            return self.pix[WALK[(self.t // 4) % 4]]
+        if self.state == "wave":
+            return self.pix[WAVE[(self.t // 3) % 2]]
+        if self.state == "sit":
+            return self.pix[SIT]
+        return self.pix[IDLE]
+
+    def set_ward(self, key, value):
+        if key == "top":
+            self.set_mode(value); return
+        # Replace exactly one slot; every other slot keeps its single value,
+        # so the previous item in this slot is gone, never stacked.
+        self.ward = normalize_wardrobe(self.ward)
+        self.ward[key] = value
+        self.ward = write_wardrobe(self.ward)
+        self.queue_draw()
+        self.say("%s: %s, Babe" % (key.title(), value))
+        self.set_state("wave", 90)
+
+    def reset_outfit(self):
+        self.ward = write_wardrobe(cleared_wardrobe(self.mode))
+        self.queue_draw()
+        self.say("Outfit reset, Babe")
+
+    def on_draw(self, w, cr):
+        cr.set_source_rgba(0, 0, 0, 0); cr.set_operator(1); cr.paint()
+        cr.set_operator(2)
+        p = self.frame_pix()
+        if self.mode == "cheerleader" and self.state == "cheer":
+            bob = int(abs(math.sin(self.t / 2.2)) * 14)
+            tilt = math.sin(self.t / 3.5) * 0.05
+        elif self.mode.startswith("racer"):
+            bob = int(abs(math.sin(self.t / 1.8)) * 8); tilt = math.sin(self.t / 3.0) * 0.04
+        elif self.mode.startswith("beach"):
+            bob = int(abs(math.sin(self.t / 3.2)) * 6); tilt = math.sin(self.t / 5.0) * 0.03
+        elif self.mode.startswith("mechanic"):
+            bob = int(abs(math.sin(self.t / 2.8)) * 4); tilt = math.sin(self.t / 6.0) * 0.02
+        elif self.state == "walk":
+            bob = int(abs(math.sin(self.t / 2.6)) * 3); tilt = 0
+        else:
+            bob = int(math.sin(self.t / 9.0) * 2); tilt = math.sin(self.t / 7.0) * 0.015
+        mt = self.move_transform()
+        sx = sy = 1
+        if mt:
+            bob, tilt, sx, sy = mt
+        if p is None:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(20, 60, W - 40, 90); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(20)
+            cr.move_to(38, 100); cr.show_text("Virtual Sammy")
+            cr.set_font_size(13); cr.move_to(38, 126)
+            cr.show_text("frames missing - run Update")
+            self._draw_bubble(cr)
+            return False
+        cr.save(); cr.translate(W / 2, 40 + H - bob); cr.rotate(tilt)
+        cr.scale(sx if abs(sx) > 0.08 else 0.08, sy)
+        if self.state == "walk" and self.dir > 0 and self.mode == "normal":
+            cr.scale(-1, 1)
+        Gdk.cairo_set_source_pixbuf(cr, p, -p.get_width() / 2, -p.get_height())
+        cr.paint(); cr.restore()
+        for c in self.confetti:
+            cr.set_source_rgb(*c[4]); cr.rectangle(c[0], c[1], c[5], c[5] * 0.6); cr.fill()
+        self._draw_bubble(cr)
+        return False
+
+    def _draw_bubble(self, cr):
+        if self.msg and self.t < self.msg_until:
+            cr.set_source_rgba(0.04, 0.09, 0.07, 0.92)
+            cr.rectangle(4, 4, W - 8, 30); cr.fill()
+            cr.set_source_rgb(0.45, 1.0, 0.6); cr.set_font_size(14)
+            tw = cr.text_extents(self.msg).width
+            if tw > W - 16:
+                cr.set_font_size(14 * (W - 16) / tw)
+                tw = cr.text_extents(self.msg).width
+            cr.move_to(max(8, (W - tw) / 2), 24); cr.show_text(self.msg)
+
+    def tick(self):
+        try:
+            return self._tick()
+        except Exception:
+            log("tick error:\n" + traceback.format_exc())
+            return True
+
+    def _tick(self):
+        self.t += 1
+        self.ward = read_wardrobe()
+        if any(self.ward.get(k) != "as-is" for k in ("bottom", "hat", "prop")):
+            self.ward = write_wardrobe(cleared_wardrobe(
+                self.mode, self.ward.get("colour", "#1db954")))
+        now = read_mode()
+        if now != self.mode and (now == "normal" or now in self.mode_pix):
+            self.mode = now
+            # External mode change (Sammy Modes icon): clear overlays too,
+            # unless wardrobe top already matches the new mode exactly.
+            if self.ward.get("top") != now:
+                self.ward = write_wardrobe(cleared_wardrobe(
+                    now, self.ward.get("colour", "#1db954")))
+            self.queue_draw()
+            self.set_state("cheer" if now == "cheerleader" else "wave", 300)
+        if self.move_name and self.t - self.move_start >= MOVE_TICKS[self.move_name]:
+            self.move_name = None
+            if self.move_queue:
+                self.start_move(self.move_queue.pop(0))
+            else:
+                self.set_state("wave", 90)
+        if not self.dragging and not self.move_name:
+            if self.t >= self.state_until:
+                if self.mode == "cheerleader":
+                    nxt = random.choice(["cheer", "cheer", "walk", "wave", "sit"])
+                else:
+                    nxt = {"walk": random.choice(["wave", "sit", "idle", "walk"]),
+                           "wave": "walk", "sit": "walk", "idle": "walk",
+                           "cheer": "walk"}[self.state]
+                if nxt == "walk" and random.random() < 0.5:
+                    self.dir *= -1
+                self.set_state(nxt)
+            if self.state == "walk":
+                self.x += self.dir * 3
+                if self.x > self.sw - W - 8: self.dir = -1
+                if self.x < 8: self.dir = 1
+                self.move(self.x, self.y)
+        alive = []
+        for c in self.confetti:
+            c[0] += c[2]; c[1] += c[3]; c[3] += 0.22
+            if self.t < c[6] and c[1] < H + 40:
+                alive.append(c)
+        self.confetti = alive
+        if self.t % 200 == 0:
+            self.set_keep_above(True); self.present()
+        self.queue_draw(); return True
+
+    def talk(self):
+        subprocess.Popen(["evadn-browser", "https://muse.ai"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def save_pos(self):
+        os.makedirs(os.path.dirname(POS_CFG), exist_ok=True)
+        open(POS_CFG, "w").write("%d %d\n" % (self.x, self.y))
+
+    def on_press(self, w, ev):
+        if ev.button == 1:
+            self.press = (ev.x_root, ev.y_root)
+            self.drag_off = (ev.x_root - self.x, ev.y_root - self.y)
+            self.dragging = False
+        elif ev.button == 3:
+            self.show_menu(ev)
+        return True
+
+    def on_motion(self, w, ev):
+        if self.press is None or not (ev.state & Gdk.ModifierType.BUTTON1_MASK):
+            return False
+        if not self.dragging:
+            if abs(ev.x_root - self.press[0]) + abs(ev.y_root - self.press[1]) < 7:
+                return True
+            self.dragging = True
+            self.say("Wheee! Put me anywhere")
+        self.x = int(min(max(0, ev.x_root - self.drag_off[0]), max(0, self.sw - W)))
+        self.y = int(min(max(0, ev.y_root - self.drag_off[1]), max(0, self.sh - H - 40)))
+        self.move(self.x, self.y)
+        return True
+
+    def on_release(self, w, ev):
+        if ev.button != 1:
+            return True
+        was_drag = self.dragging
+        self.press = None; self.dragging = False
+        if was_drag:
+            self.save_pos()
+            self.set_state("wave", 120); self.say("Mint spot, Babe")
+        else:
+            self.set_state("cheer" if self.mode == "cheerleader" else "wave", 90)
+            self.talk()
+        return True
+
+    def turn_off(self):
+        try:
+            os.makedirs(os.path.expanduser("~/.config"), exist_ok=True)
+            open(os.path.expanduser("~/.config/evadn-sammy-pet-off"), "w").write("off\n")
+        except OSError:
+            pass
+        log("pet turned off from menu")
+        Gtk.main_quit()
+
+    def show_menu(self, ev):
+        menu = Gtk.Menu()
+        def add(label, fn, parent=menu):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", fn); parent.append(item); return item
+        add("Talk to Sammy", lambda *_: self.talk())
+        mode_item = Gtk.MenuItem(label="Mode: %s" % LABELS[self.mode])
+        submenu = Gtk.Menu()
+        for m in MODES:
+            label = ("✓ " if m == self.mode else "   ") + LABELS[m]
+            add(label, (lambda mm: lambda *_: self.set_mode(mm))(m), submenu)
+        mode_item.set_submenu(submenu); menu.append(mode_item)
+        moves_item = Gtk.MenuItem(label="Moves")
+        moves_menu = Gtk.Menu()
+        for name, label in MOVES:
+            add(label, (lambda nn: lambda *_: self.do_move(nn))(name), moves_menu)
+        add("DO ALL MOVES", lambda *_: self.do_all_moves(), moves_menu)
+        moves_item.set_submenu(moves_menu); menu.append(moves_item)
+        ward_item = Gtk.MenuItem(label="Wardrobe")
+        ward_menu = Gtk.Menu()
+        # 1.1.13: complete outfit frames only. No bottom/hat/prop overlays -
+        # they glitched (stuck green blocks) over complete outfits.
+        for m in MODES:
+            label = ("\u2713 " if m == self.mode else "   ") + LABELS[m] + " outfit"
+            add(label, (lambda mm: lambda *_: self.set_mode(mm))(m), ward_menu)
+        add("Reset outfit", lambda *_: self.reset_outfit(), ward_menu)
+        ward_item.set_submenu(ward_menu); menu.append(ward_item)
+        add("Wave", lambda *_: self.set_state("wave", 90))
+        add("Sit down", lambda *_: self.set_state("sit", 400))
+        add("Go for a walk", lambda *_: self.set_state("walk", 400))
+        add("Drag me: click + hold", lambda *_: self.say("Hold and drag me, Babe"))
+        add("Turn Sammy pet off", lambda *_: self.turn_off())
+        menu.show_all(); menu.popup_at_pointer(ev)
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        print("frames:", FRAMES)
+        for m in MODES[1:]:
+            print(m, "frames:", MODE_PATHS.get(m, []))
+        ok = any(FRAMES)
+        for f in [f for f in FRAMES if f] + [p for v in MODE_PATHS.values() for p in v]:
+            GdkPixbuf.Pixbuf.new_from_file(f)
+        counts = {m: len(MODE_PATHS.get(m, [])) for m in MODES[1:]}
+        print("SAMMY PET SELFTEST", "OK" if ok else "FAIL", "| modes:", counts)
+        sys.exit(0 if ok else 1)
+    log("pet starting, args:", sys.argv[1:], "DISPLAY:", os.environ.get("DISPLAY"))
+    if os.path.exists(os.path.expanduser("~/.config/evadn-sammy-pet-off")) \
+            and "--force" not in sys.argv:
+        log("pet off flag set - not starting")
+        sys.exit(0)
+    os.makedirs(os.path.expanduser("~/.cache"), exist_ok=True)
+    _lock = open(os.path.expanduser("~/.cache/sammy-pet.lock"), "w")
+    try:
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+    try:
+        _pet = Pet(); _pet.show_all(); _pet.present()
+        log("pet window up, mode:", _pet.mode)
+        Gtk.main()
+        log("pet main loop ended")
+    except Exception:
+        log("pet crashed:\n" + traceback.format_exc())
+        raise
+PET115_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-pet
+sudo tee /usr/local/bin/evadn-sammy-supervisor >/dev/null <<'SUP115_EOF'
+#!/bin/bash
+# Virtual Sammy supervisor (ANONYMOUS 1.1.15): keep the pet alive.
+# Relaunches her if she crashes; exits only when Josh turns her off
+# (~/.config/evadn-sammy-pet-off). Log: ~/.cache/evadn-sammy.log
+OFF="$HOME/.config/evadn-sammy-pet-off"
+LOG="$HOME/.cache/evadn-sammy.log"
+mkdir -p "$HOME/.cache" "$HOME/.config"
+exec 9>"$HOME/.cache/evadn-sammy-supervisor.lock"
+if ! flock -n 9; then exit 0; fi
+[ -z "${DISPLAY:-}" ] && export DISPLAY=:0
+echo "$(date '+%F %T') supervisor starting DISPLAY=$DISPLAY" >>"$LOG"
+DELAY=2
+while [ ! -e "$OFF" ]; do
+  # wait for X so a login race can't kill her first start
+  for i in $(seq 1 30); do
+    [ -e "$OFF" ] && break
+    xdpyinfo >/dev/null 2>&1 && break
+    command -v xdpyinfo >/dev/null || break
+    sleep 1
+  done
+  [ -e "$OFF" ] && break
+  START=$(date +%s)
+  /usr/local/bin/evadn-sammy-pet --force >>"$LOG" 2>&1
+  RC=$?
+  RAN=$(( $(date +%s) - START ))
+  echo "$(date '+%F %T') pet exited rc=$RC after ${RAN}s" >>"$LOG"
+  [ -e "$OFF" ] && break
+  if [ "$RAN" -ge 60 ]; then DELAY=2; else DELAY=$(( DELAY * 2 )); [ "$DELAY" -gt 30 ] && DELAY=30; fi
+  echo "$(date '+%F %T') supervisor relaunching pet in ${DELAY}s" >>"$LOG"
+  sleep "$DELAY"
+done
+echo "$(date '+%F %T') supervisor stopping (pet off)" >>"$LOG"
+SUP115_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-supervisor
+sudo tee /usr/local/bin/evadn-sammy-modes >/dev/null <<'MODES115_EOF'
+#!/bin/bash
+# Virtual Sammy mode picker (persists; pet picks it up live).
+# 1.1.15: also relaunches the pet (via supervisor) if she is not running.
+CFG="$HOME/.config/evadn-sammy-mode"
+mkdir -p "$HOME/.config" "$HOME/.cache"
+relaunch() {
+  rm -f "$HOME/.config/evadn-sammy-pet-off"
+  if ! pgrep -f "^python3 /usr/local/bin/evadn-sammy-pet" >/dev/null 2>&1; then
+    setsid nohup /usr/local/bin/evadn-sammy-supervisor >>"$HOME/.cache/evadn-sammy.log" 2>&1 &
+  fi
+}
+CUR="$(cat "$CFG" 2>/dev/null || echo normal)"
+CHOICE="$(zenity --list --title="Sammy Modes" --text="Pick Virtual Sammy's mode, Babe (current: $CUR)" --column="Mode" --column="Look" \
+  Normal "Normal clothes" Cheerleader "CHEER outfit + pom-poms" \
+  Beach "Sundress, sun hat, beach ball" Mechanic "Overalls, cap, spanner" \
+  Racer "Racing jacket + chequered flag" \
+  "Normal + Shorts" "Tee + denim shorts" "Beach + Shorts" "Beach shirt + shorts" \
+  "Mechanic + Shorts" "Work shirt + work shorts" "Racer + Shorts" "Racing jacket + black shorts" 2>/dev/null)"
+if [ -z "$CHOICE" ]; then relaunch; exit 0; fi
+case "$CHOICE" in
+  Normal) M=normal;; Cheerleader) M=cheerleader;; Beach) M=beach;;
+  Mechanic) M=mechanic;; Racer) M=racer;;
+  "Normal + Shorts") M=normal-shorts;; "Beach + Shorts") M=beach-shorts;;
+  "Mechanic + Shorts") M=mechanic-shorts;; "Racer + Shorts") M=racer-shorts;;
+  *) relaunch; exit 0;;
+esac
+echo "$M" > "$CFG"
+if [ "$M" = cheerleader ]; then echo on > "$HOME/.config/evadn-sammy-cheerleader"; else rm -f "$HOME/.config/evadn-sammy-cheerleader"; fi
+relaunch
+MODES115_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-modes
+sudo tee /usr/local/bin/evadn-sammy-pet-toggle >/dev/null <<'TOG115_EOF'
+#!/bin/bash
+# Toggle Virtual Sammy desktop pet on/off (autostart default on).
+OFF="$HOME/.config/evadn-sammy-pet-off"
+mkdir -p "$HOME/.cache" "$HOME/.config"
+if pgrep -f "^python3 /usr/local/bin/evadn-sammy-pet" >/dev/null 2>&1; then
+  touch "$OFF"
+  pkill -f "^python3 /usr/local/bin/evadn-sammy-pet" || true
+  zenity --info --title="Sammy Pet" --text="Virtual Sammy turned OFF.\nClick Sammy Pet again to turn her back on." 2>/dev/null
+else
+  rm -f "$OFF"
+  setsid nohup /usr/local/bin/evadn-sammy-supervisor >>"$HOME/.cache/evadn-sammy.log" 2>&1 &
+  zenity --info --title="Sammy Pet" --text="Virtual Sammy is ON - she walks, waves and sits on your desktop.\nClick her to Talk to Sammy. Right-click her for modes/moves/off." 2>/dev/null
+fi
+TOG115_EOF
+sudo chmod 755 /usr/local/bin/evadn-sammy-pet-toggle
+# Autostart: absolute path, no OnlyShowIn (that could silently skip her),
+# user entry + system entry so she starts whoever logs in.
+cat > "$HOME/.config/autostart/anonymous-sammy-pet.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Virtual Sammy
+Comment=Desktop pet - click to Talk to Sammy
+Exec=/usr/local/bin/evadn-sammy-supervisor
+Icon=face-smile
+Terminal=false
+X-GNOME-Autostart-enabled=true
+Hidden=false
+EOF
+sudo mkdir -p /etc/xdg/autostart
+sudo cp "$HOME/.config/autostart/anonymous-sammy-pet.desktop" /etc/xdg/autostart/anonymous-sammy-pet.desktop
+chmod 644 "$HOME/.config/autostart/anonymous-sammy-pet.desktop"
+# Desktop icons: Sammy Modes (picker + relaunch) and Sammy Pet (toggle)
+cat > "$HOME/Desktop/Sammy Modes.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Sammy Modes
+Comment=Virtual Sammy outfits - also brings her back if she is missing
+Exec=/usr/local/bin/evadn-sammy-modes
+Icon=face-smile
+Terminal=false
+Categories=Utility;Amusement;
+EOF
+cat > "$HOME/Desktop/Sammy Pet.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Sammy Pet
+Comment=Virtual Sammy desktop pet - toggle on/off
+Exec=/usr/local/bin/evadn-sammy-pet-toggle
+Icon=face-smile
+Terminal=false
+Categories=Utility;Amusement;
+EOF
+chmod 755 "$HOME/Desktop/Sammy Modes.desktop" "$HOME/Desktop/Sammy Pet.desktop"
+# Validate saved state so a corrupt mode/wardrobe/pos can't crash her
+python3 - <<'PYEOF'
+import json, os
+cfg = os.path.expanduser('~/.config'); os.makedirs(cfg, exist_ok=True)
+modes = ('normal','cheerleader','beach','mechanic','racer','normal-shorts','beach-shorts','mechanic-shorts','racer-shorts')
+try:
+    m = open(os.path.join(cfg, 'evadn-sammy-mode')).read().strip().lower()
+except Exception:
+    m = 'normal'
+if m not in modes:
+    m = 'normal'; open(os.path.join(cfg, 'evadn-sammy-mode'), 'w').write(m + '\n')
+w = {"top": m, "bottom": "as-is", "hat": "as-is", "prop": "as-is", "colour": "#1db954", "colour_target": "bottom"}
+json.dump(w, open(os.path.join(cfg, 'evadn-sammy-wardrobe.json'), 'w'))
+try:
+    x, y = open(os.path.join(cfg, 'evadn-sammy-pos')).read().split()
+    x, y = int(x), int(y)
+    if not (0 <= x <= 4000 and 0 <= y <= 3000): raise ValueError
+except Exception:
+    try: os.remove(os.path.join(cfg, 'evadn-sammy-pos'))
+    except OSError: pass
+print('  Sammy state OK, mode:', m)
+PYEOF
+echo "  Sammy pet self-test:"; evadn-sammy-pet --selftest || echo "  SELFTEST FAILED - see ~/.cache/evadn-sammy.log"
+rm -f "$HOME/.config/evadn-sammy-pet-off"
+export DISPLAY="${DISPLAY:-:0}"
+setsid nohup /usr/local/bin/evadn-sammy-supervisor >>"$HOME/.cache/evadn-sammy.log" 2>&1 &
+sleep 3
+if pgrep -af "^python3 /usr/local/bin/evadn-sammy-pet"; then
+  echo "  Virtual Sammy is running."
+else
+  echo "  Pet not running yet - last log lines:"; tail -20 "$HOME/.cache/evadn-sammy.log" 2>/dev/null
+fi
+echo "ANONYMOUS 1.1.15" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.15: Virtual Sammy rescued - supervisor relaunches her if she crashes, autostart on login, Sammy Modes icon brings her back."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.14" evadn-insights-send update --force || true
+# ===== end 1.1.15 =====
