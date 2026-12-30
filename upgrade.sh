@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.36"
+VERSION="1.1.39"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -78135,3 +78135,12 @@ echo "  1.1.38: J5 Prime Refresh FLASH NOW one-click Heimdall stock flasher (PIT
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.37" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.38 =====
+
+# ===== 1.1.39: updater VERSION gate fix =====
+if ver_lt "$INSTALLED" "1.1.39"; then
+echo "[1.1.39] Fixing updater version gate..."
+echo "ANONYMOUS 1.1.39" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.39: updater gate fixed so 1.1.37/1.1.38 J5 Prime Refresh updates install."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.38" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.39 =====
