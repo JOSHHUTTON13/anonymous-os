@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.39"
+VERSION="1.1.40"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -78144,3 +78144,43 @@ echo "  1.1.39: updater gate fixed so 1.1.37/1.1.38 J5 Prime Refresh updates ins
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.38" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.39 =====
+
+# ===== 1.1.40: BEEBOOK v2.9.45 (delivery ack + instant latency fix) =====
+if ver_lt "$INSTALLED" "1.1.40"; then
+echo "[1.1.40] Installing BEEBOOK v2.9.45..."
+mkdir -p "$HOME/Downloads" "$HOME/Desktop" "$HOME/.local/share/applications"
+APK="$HOME/Downloads/BEEBOOK-2.9.45.apk"
+if curl -fL -o "$APK" https://joshhutton13.github.io/anonymous-os/BEEBOOK-2.9.45.apk; then
+  echo "  BEEBOOK-2.9.45.apk downloaded."
+  if command -v waydroid >/dev/null 2>&1; then
+    waydroid app install "$APK" >/dev/null 2>&1 && echo "  BEEBOOK installed into Android (Waydroid)." || echo "  Waydroid install deferred - click BEEBOOK (App) to finish."
+  fi
+else
+  echo "  BEEBOOK download failed - click BEEBOOK (App) to retry."
+fi
+sudo tee /usr/local/bin/anonymous-beebook >/dev/null <<'BEE_EOF'
+#!/bin/sh
+APK="$HOME/Downloads/BEEBOOK-2.9.45.apk"
+if [ ! -f "$APK" ]; then
+  curl -fL -o "$APK" https://joshhutton13.github.io/anonymous-os/BEEBOOK-2.9.45.apk || exit 1
+fi
+command -v waydroid >/dev/null 2>&1 && waydroid app install "$APK" >/dev/null 2>&1
+exec evadn-android-run app "$APK"
+BEE_EOF
+sudo chmod 755 /usr/local/bin/anonymous-beebook
+cat > "$HOME/Desktop/BEEBOOK (App).desktop" <<'DESK_EOF'
+[Desktop Entry]
+Type=Application
+Name=BEEBOOK (App)
+Comment=BEEBOOK v2.9.45 Android app via Waydroid
+Exec=anonymous-beebook
+Terminal=false
+Categories=Network;
+DESK_EOF
+cp "$HOME/Desktop/BEEBOOK (App).desktop" "$HOME/.local/share/applications/beebook-app.desktop"
+chmod 755 "$HOME/Desktop/BEEBOOK (App).desktop"
+echo "ANONYMOUS 1.1.40" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.40: BEEBOOK v2.9.45 delivery-ack + instant message fix."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.39" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.40 =====
