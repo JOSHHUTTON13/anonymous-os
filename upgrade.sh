@@ -3,7 +3,7 @@
 # Idempotent: safe to run again. Asks for sudo password. Consent-based
 # Remote Help only: RustDesk does NOT run at boot, no unattended password.
 set -u
-VERSION="1.1.40"
+VERSION="1.1.41"
 RUSTDESK_VER="1.5.5"
 WALL="/usr/share/backgrounds/evadn/anonymous-hacker-wallpaper.png"
 echo "=============================================="
@@ -78184,3 +78184,60 @@ echo "  1.1.40: BEEBOOK v2.9.45 delivery-ack + instant message fix."
 command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.39" evadn-insights-send update --force || true
 fi
 # ===== end 1.1.40 =====
+
+
+# ===== 1.1.41: BEEBOOK native Linux app (replaces APK/Waydroid) =====
+if ver_lt "$INSTALLED" "1.1.41"; then
+echo "[1.1.41] Installing BEEBOOK native Linux app..."
+mkdir -p "$HOME/Downloads" "$HOME/Desktop" "$HOME/.local/share/applications" "$HOME/.local/share/icons"
+fetch_beebook() {
+  APP="$HOME/Downloads/BEEBOOK-Linux-1.0.0.AppImage"
+  TMP="$APP.tmp"
+  rm -f "$TMP"
+  for n in 1 2 3 4 5 6 7 8; do
+    curl -fL -o "$TMP.part$n" "https://joshhutton13.github.io/anonymous-os/BEEBOOK-Linux-1.0.0.AppImage.part$n" || return 1
+    cat "$TMP.part$n" >> "$TMP" || return 1
+    rm -f "$TMP.part$n"
+  done
+  echo "3664c7eadbca6208a87ed8ce22673a6638fd351d6be208a2e432b4f839a87ff3  $TMP" | sha256sum -c - >/dev/null 2>&1 || { rm -f "$TMP"; return 1; }
+  mv "$TMP" "$APP" && chmod 755 "$APP"
+}
+if fetch_beebook; then
+  echo "  BEEBOOK Linux app downloaded and verified."
+else
+  echo "  BEEBOOK download failed - click BEEBOOK to retry."
+fi
+sudo tee /usr/local/bin/anonymous-beebook >/dev/null <<'BEE_EOF'
+#!/bin/sh
+APP="$HOME/Downloads/BEEBOOK-Linux-1.0.0.AppImage"
+if [ ! -x "$APP" ]; then
+  mkdir -p "$HOME/Downloads"
+  TMP="$APP.tmp"; rm -f "$TMP"
+  for n in 1 2 3 4 5 6 7 8; do
+    curl -fL -o "$TMP.part$n" "https://joshhutton13.github.io/anonymous-os/BEEBOOK-Linux-1.0.0.AppImage.part$n" || exit 1
+    cat "$TMP.part$n" >> "$TMP" || exit 1
+    rm -f "$TMP.part$n"
+  done
+  echo "3664c7eadbca6208a87ed8ce22673a6638fd351d6be208a2e432b4f839a87ff3  $TMP" | sha256sum -c - >/dev/null 2>&1 || { rm -f "$TMP"; exit 1; }
+  mv "$TMP" "$APP" && chmod 755 "$APP" || exit 1
+fi
+exec "$APP" --no-sandbox "$@"
+BEE_EOF
+sudo chmod 755 /usr/local/bin/anonymous-beebook
+cat > "$HOME/Desktop/BEEBOOK.desktop" <<'DESK_EOF'
+[Desktop Entry]
+Type=Application
+Name=BEEBOOK
+Comment=BEEBOOK native Linux app
+Exec=anonymous-beebook
+Terminal=false
+Categories=Network;
+DESK_EOF
+cp "$HOME/Desktop/BEEBOOK.desktop" "$HOME/.local/share/applications/beebook.desktop"
+chmod 755 "$HOME/Desktop/BEEBOOK.desktop"
+rm -f "$HOME/Desktop/BEEBOOK (App).desktop" "$HOME/.local/share/applications/beebook-app.desktop"
+echo "ANONYMOUS 1.1.41" | sudo tee /etc/evadn-release >/dev/null
+echo "  1.1.41: BEEBOOK native Linux app, no APK/Waydroid."
+command -v evadn-insights-send >/dev/null && ANON_PREV_VERSION="1.1.40" evadn-insights-send update --force || true
+fi
+# ===== end 1.1.41 =====
